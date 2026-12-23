@@ -1,5 +1,6 @@
 // Asisten AI: panel samping, halaman penuh, opsi gaya, memori, lampiran.
-import { ambilBerkas, $, $$, el, esc, ikon, api, coba, pesan, md, menu, melayang, lembar, segmen, saklar, pergi, tutupAi, bukaAi, urungkan, segarkan, halaman, saatPergi, simpanan, APP, tunda, tgl, lalu, sentuh, hp, yakin } from "./inti.js";
+import { keluhan,persetujuan } from "./lainnya.js";
+import { tanyaTeks, terima as sinkron, ambilBerkas, $, $$, el, esc, ikon, api, coba, pesan, md, menu, melayang, lembar, segmen, saklar, pergi, tutupAi, bukaAi, urungkan, segarkan, halaman, saatPergi, simpanan, APP, tunda, tgl, lalu, sentuh, hp, yakin } from "./inti.js";
 
 const ALAT = { cek_kekurangan: "Mengecek yang belum lengkap", lihat_hari: "Membaca logbook", isi_hari: "Mengisi absensi", catat_lembar: "Mencatat ke berkas", lihat_lembar: "Membaca berkas", ubah_data_saya: "Memperbarui data", cari_catatan: "Mencari catatan", baca_catatan: "Membaca catatan", tulis_catatan: "Menulis catatan", cari_foto: "Mencari foto", atur_foto: "Mengatur foto", lihat_proyek: "Membaca proyek", simpan_proyek: "Menyimpan proyek", ingat: "Mengingat", lupakan: "Melupakan", buka_halaman: "Membuka halaman" };
 const GAYA = [["santai", "Santai", "coffee", "Seperti teman ngobrol"], ["ramah", "Ramah", "heart", "Hangat dan menyemangati"], ["profesional", "Profesional", "briefcase", "Rapi dan formal"], ["inti", "To the point", "zap", "Langsung ke inti"]];
@@ -60,35 +61,51 @@ export class Asisten {
   constructor(induk, o = {}) {
     this.o = o; this.id = 0; this.judul = "";
     this.el = el(`<div class="ai"><header><button class="ib" data-a="riwayat" aria-label="Riwayat percakapan" data-tip="Riwayat">${ikon("panel-left")}</button><b class="potong jdl">Percakapan baru</b><button class="ib" data-a="baru" aria-label="Percakapan baru" data-tip="Percakapan baru">${ikon("chatbaru")}</button>${o.panel ? `<button class="ib" data-a="penuh" aria-label="Layar penuh" data-tip="Layar penuh">${ikon("besarkan")}</button><button class="ib" data-a="tutup" aria-label="Tutup" data-tip="Tutup">${ikon("x")}</button>` : ""}</header><div class="alir"><div class="dl"></div></div></div>`);
-    this.alir = $(".alir", this.el); this.dl = $(".dl", this.el); this.kotak = kotakAi({ kirim: (t, x) => this.kirim(t, x), henti: () => this.batal?.abort() }); this.el.append(this.kotak.el, el('<p class="hati">AI bisa keliru, cek lagi hal penting.</p>')); induk.replaceChildren(this.el);
+    this.alir = $(".alir", this.el); this.dl = $(".dl", this.el); this.kotak = kotakAi({ kirim: (t, x) => this.kirim(t, x), henti: () => {this.henti=true;if(this.id)coba(()=>api("ai.henti",{id:this.id}))} }); this.el.append(this.kotak.el, el('<p class="hati">AI bisa keliru, cek lagi hal penting.</p>')); induk.replaceChildren(this.el);
     $("header", this.el).onclick = (e) => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "tutup") tutupAi(); if (a === "baru") this.baru(); if (a === "penuh") { const id = this.id; tutupAi(); setTimeout(() => pergi("/ai" + (id ? "?id=" + id : "")), 60); } if (a === "riwayat") this.o.riwayat && matchMedia("(min-width: 821px)").matches ? this.o.riwayat() : this.riwayat(e.target.closest("[data-a]")); };
     this.dl.addEventListener("click", (e) => this.klik(e)); this.lengket = true; this.alir.addEventListener("scroll", () => ((this.lengket = this.alir.scrollHeight - this.alir.scrollTop - this.alir.clientHeight < 60), this.turun && (this.turun.hidden = this.lengket)), { passive: true });
     this.naik = () => this.bawah(); addEventListener("pkl:ketik", this.naik); this.turun = el(`<button type="button" class="ke-bawah" aria-label="Ke pesan terbaru" hidden>${ikon("chevron-down")}</button>`); this.turun.onclick = () => { this.lengket = true; this.alir.scrollTo({ top: this.alir.scrollHeight, behavior: "smooth" }); }; this.kotak.el.before(this.turun);
     this.ganti = () => !this.id && !this.jalan && this.awal(); addEventListener("pkl:halaman", this.ganti); addEventListener("pkl:catatan", this.ganti); this.awal();
   }
-  lepas() { this.batal?.abort(); this.kotak.lepas(); removeEventListener("pkl:ketik", this.naik); removeEventListener("pkl:halaman", this.ganti); removeEventListener("pkl:catatan", this.ganti); }
+  lepas() { this.reset(); this.kotak.lepas(); removeEventListener("pkl:ketik", this.naik); removeEventListener("pkl:halaman", this.ganti); removeEventListener("pkl:catatan", this.ganti); }
   fokus() { this.kotak.fokus(); } isiKotak(t) { this.kotak.isi(t); }
   setJudul(t) { this.judul = t; $(".jdl", this.el).textContent = t || "Percakapan baru"; }
   awal() { this.dl.innerHTML = `<div class="awal masuk"><h1>${ikon("sparkles")}Ada yang bisa dibantu?</h1>${tawaran().map(([i, t], n) => `<button class="cip" data-tanya="${esc(t)}" style="--n:${n + 1}">${ikon(i, "k")}<span class="potong">${esc(t)}</span></button>`).join("")}</div>`; }
-  baru() { this.batal?.abort(); this.id = 0; this.setJudul(""); this.awal(); this.o.ganti?.(0); if (!sentuh()) this.fokus(); }
-  async riwayat(j) { const d = await coba(() => api("ai.daftar")); if (!d) return; if (!d.baris.length) return pesan("Belum ada percakapan", { ikon: "message-circle" }); menu(j, d.baris.slice(0, 30).map((b) => ({ teks: b.judul, ket: lalu(b.diubah), on: b.id === this.id, jalankan: () => this.muat(b.id, b.judul) }))); }
-  async muat(id, judul) { this.batal?.abort(); const d = await coba(() => api("ai.baca", { id })); if (!d) return; this.id = id; if (judul) this.setJudul(judul); this.dl.innerHTML = ""; let j; for (const p of d.pesan) { if (p.dari === "saya") { this.dl.append(this.gelembung(p.teks)); j = null; } else { if (!j) { j = el('<div class="jw"></div>'); this.dl.append(j); } for (const k of p.kartu) j.append(this.kartu(k)); if (p.teks) { const m = el(`<div class="md">${md(p.teks)}</div>`); m.mentah = p.teks; j.append(m); } } } $$(".jw", this.dl).forEach((x) => this.alat(x)); this.lengket = true; this.bawah(); this.o.ganti?.(id); }
+  reset(){
+    clearTimeout(this.cek);this.urutan=(this.urutan||0)+1;this.batal?.abort();this.jalan=false;this.kotak.sibuk(false);
+  }
+  baru(ruang=0,nama="") { this.reset(); this.ruang=ruang; this.id=0; this.setJudul(nama); this.awal(); this.o.ganti?.(0); if(!sentuh())this.fokus() }
+  riwayat(){
+    const isi=el('<div class="daftar-ai"></div>'), l=lembar({judul:"Percakapan",isi,kelas:"laci-ai"});
+    riwayat(this,isi,l.tutup);
+  }
+  async muat(id, judul) { this.reset(); const n=this.urutan; this.jalan=true; this.kotak.sibuk(true);
+    const d=await coba(()=>api("ai.baca",{id}));
+    if(n!==this.urutan)return;
+    this.jalan=!!d?.kerja; this.kotak.sibuk(this.jalan);
+    if(!d){if(navigator.onLine===false)this.cek=setTimeout(()=>this.muat(id,judul),3500);return}
+    if(d.kerja)this.cek=setTimeout(()=>this.muat(id,judul),2200);
+     this.id = id; if (judul) this.setJudul(judul); this.dl.innerHTML = ""; let j; for (const p of d.pesan) { if (p.dari === "saya") { this.dl.append(this.gelembung(p.teks)); j = null; } else { if (!j) { j = el('<div class="jw"></div>'); this.dl.append(j); } for (const k of p.kartu) j.append(this.kartu(k)); if (p.teks) { const m = el(`<div class="md">${md(p.teks)}</div>`); m.mentah = p.teks; j.append(m); } } } $$(".jw", this.dl).forEach((x) => this.alat(x)); if(d.kerja)this.dl.append(el('<p class="redup">AI sedang menjawab…</p>')); this.lengket = true; this.bawah(); this.o.ganti?.(id); }
   bawah() { if (this.lengket) this.alir.scrollTop = this.alir.scrollHeight; }
   gelembung(t, g = []) { return el(`<div class="sy">${g.length ? `<div class="sy-g">${g.map((x) => `<img src="${x}" alt="">`).join("")}</div>` : ""}${esc(t)}</div>`); }
-  kartu(k) { return el(`<div class="kr"><div class="bar">${ikon(k.ikon || "check", "k")}<b class="potong">${esc(k.judul)}</b></div>${k.isi ? `<p>${esc(k.isi)}</p>` : ""}<div class="aks">${k.url ? `<a class="tb kcl polos" href="${esc(k.url)}">Buka</a>` : ""}${k.log ? `<button class="tb kcl polos" data-urung="${k.log}">Urungkan</button>` : ""}</div></div>`); }
-  alat(j) { if ($(".md", j)) j.append(el(`<div class="jw-alat"><button class="ib" data-salin aria-label="Salin" data-tip="Salin">${ikon("copy", "k")}</button><button class="ib" data-ulangi aria-label="Ulangi" data-tip="Jawab ulang">${ikon("ulang", "k")}</button></div>`)); }
+  kartu(k) { const w=el(`<div class="kr"><div class="bar">${ikon(k.ikon || "check", "k")}<b class="potong">${esc(k.judul)}</b></div>${k.isi ? `<p>${esc(k.isi)}</p>` : ""}<div class="aks">${k.url ? `<a class="tb kcl polos" href="${esc(k.url)}">Buka</a>` : ""}${k.log ? `<button class="tb kcl polos" data-urung="${k.log}">Urungkan</button>` : ""}</div></div>`); if(k.setuju)w.append(persetujuan(k));return w; }
+  alat(j) { if ($(".md", j)) j.append(el(`<div class="jw-alat"><button class="ib" data-salin aria-label="Salin" data-tip="Salin">${ikon("copy", "k")}</button><button class="ib" data-lapor aria-label="Laporkan jawaban">${ikon("dislike","k")}</button><button class="ib" data-ulangi aria-label="Ulangi" data-tip="Jawab ulang">${ikon("ulang", "k")}</button></div>`)); }
   klik(e) {
     const q = e.target.closest("[data-tanya]"), u = e.target.closest("[data-urung]"), s = e.target.closest("[data-salin]"), r = e.target.closest("[data-ulangi]");
+    if(e.target.closest("[data-lapor]")){const j=e.target.closest(".jw");keluhan($$(".md",j).map(x=>x.mentah).join("\n"),s_sebelum(j));}
     if (q) this.kirim(q.dataset.tanya, { catatan: halaman() === "catatan" ? window.pklCatatan?.()?.id : 0 }); if (u) coba(async () => { await api("log.urung", { id: +u.dataset.urung }); u.replaceWith(el('<span class="tb kcl polos">Dikembalikan</span>')); this.segarHal(); }, u);
     if (s) navigator.clipboard?.writeText($$(".md", s.closest(".jw")).map((x) => x.mentah).join("\n\n")).then(() => pesan("Tersalin")); if (r) { const y = s_sebelum(r.closest(".jw")); if (y) this.kirim(y); }
   }
   segarHal() { if (["beranda", "absensi", "logbook", "berkas", "proyek", "galeri"].includes(halaman())) segarkan(); dispatchEvent(new Event("pkl:data")); }
   async kirim(t, x = {}) {
-    if (this.jalan) return; if (!this.id && !$(".sy", this.dl)) this.dl.innerHTML = ""; this.jalan = true; this.kotak.sibuk(true); if (!this.judul) this.setJudul(t.slice(0, 60));
+    if (this.jalan) return; this.reset(); const n=this.urutan; this.henti=false; let selesai=false; if (!this.id && !$(".sy", this.dl)) this.dl.innerHTML = ""; this.jalan = true; this.kotak.sibuk(true); if (!this.judul) this.setJudul(t.slice(0, 60));
     this.dl.append(this.gelembung(t, x.gambar)); const j = el('<div class="jw"></div>'), kerja = el('<div class="kerja-alat"><span class="titik3"><i></i><i></i><i></i></span><span class="nm"></span></div>'); j.append(kerja); this.dl.append(j); this.lengket = true; this.bawah();
     let m = null, teks = "", ubah = false, buka = null, f = 0; const gambar = () => { f = 0; if (m) { m.innerHTML = md(teks); m.mentah = teks; } this.bawah(); }; this.batal = new AbortController();
     const terima = (jn, d) => {
-      if (jn === "obrolan") { this.id = d.id; this.o.ganti?.(d.id, true); }
+      if(n!==this.urutan)return;
+      if(jn==="selesai"||jn==="galat")selesai=true;
+      if(jn==="denyut")sinkron(d);
+      if (jn === "obrolan") { this.id = d.id; if(this.henti)coba(()=>api("ai.henti",{id:d.id})); this.o.ganti?.(d.id, true); }
       else if (jn === "teks") { if (!m) { m = el('<div class="md"></div>'); kerja.before(m); } teks += d; $(".nm", kerja).textContent = ""; f ||= requestAnimationFrame(gambar); }
       else if (jn === "ulang") { m?.remove(); m = null; teks = ""; $(".nm", kerja).textContent = `Server AI sibuk, mencoba lagi (${d.ke}/${d.dari})`; }
       else if (jn === "alat") { if (f) { cancelAnimationFrame(f); gambar(); } m = null; teks = ""; $(".nm", kerja).textContent = ALAT[d] || "Bekerja"; }
@@ -96,10 +113,12 @@ export class Asisten {
       else if (jn === "galat") { kerja.before(el(`<div class="galat-ai">${ikon("triangle-alert", "k")}<span>${esc(d)}</span>${/belum aktif|ditolak/.test(d) ? '<a class="tb kcl" href="/pengaturan">Pengaturan</a>' : '<button class="tb kcl" data-ulangi>Coba lagi</button>'}</div>`)); }
     };
     try {
-      const r = await fetch("/api/ai.kirim", { method: "POST", headers: { "X-PKL": "1", "Content-Type": "application/json" }, body: JSON.stringify({ teks: t, obrolan: this.id, halaman: halaman(), gambar: x.gambar || [], catatan: x.catatan || 0 }), signal: this.batal.signal });
+      const r = await fetch("/api/ai.kirim", { method: "POST", headers: { "X-PKL": "1", "Content-Type": "application/json" }, body: JSON.stringify({ teks: t, obrolan: this.id, ruang:this.ruang, halaman: halaman(), gambar: x.gambar || [], catatan: x.catatan || 0 }), signal: this.batal.signal });
       if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).galat || "Ada yang salah. Coba lagi."); const b = r.body.pipeThrough(new TextDecoderStream()).getReader(); let s = "";
       for (;;) { const { done, value } = await b.read(); if (done) break; s += value; let p; while ((p = s.indexOf("\n\n")) >= 0) { const c = /^event: (\w+)\ndata: ([\s\S]*)$/.exec(s.slice(0, p)); s = s.slice(p + 2); if (c) terima(c[1], JSON.parse(c[2])); } }
     } catch (e) { if (e.name !== "AbortError") terima("galat", e.message === "Failed to fetch" ? "Tidak ada koneksi. Coba lagi." : e.message); }
+    if(n!==this.urutan)return;
+    if(!selesai && this.id){this.cek=setTimeout(()=>this.muat(this.id,this.judul),1500);return}
     if (f) { cancelAnimationFrame(f); gambar(); } kerja.remove(); this.alat(j); belajarNanti(); this.jalan = false; this.kotak.sibuk(false); this.bawah(); if (ubah) this.segarHal(); if (buka && this.o.panel) pergi(buka); else if (buka) j.append(el(`<a class="tb kcl" href="${esc(buka)}">Buka halaman</a>`));
   }
 }
@@ -107,9 +126,47 @@ const s_sebelum = (j) => { while ((j = j.previousElementSibling)) if (j.classLis
 
 /** Halaman AI layar penuh. */
 export function ai(r, d) {
-  const w = $(".hal-ai", r), rw = $(".rw", w); const muatRw = async () => { const x = await coba(() => api("ai.daftar")); if (!x || !rw.isConnected) return; rw.innerHTML = `<div class="rw-d"><h3>Riwayat</h3>${x.baris.length ? "" : '<p class="pudar kecil">Belum ada percakapan.</p>'}${x.baris.map((b) => `<div class="opsi ${b.id === a.id ? "on" : ""}" role="button" tabindex="0" data-id="${b.id}"><span class="t potong">${esc(b.judul)}</span><button class="ib" data-x="${b.id}" aria-label="Hapus">${ikon("trash", "k")}</button></div>`).join("")}</div>`; };
-  const lipat = (v) => { w.classList.toggle("buka", v); rw.inert = !v; }; lipat(simpanan.ambil("riwayat", "0") === "1"); requestAnimationFrame(() => requestAnimationFrame(() => w.classList.add("siap")));
+  const w = $(".hal-ai", r), rw = $(".rw", w); const muatRw=()=>riwayat(a,rw);
+  const lipat = (v) => { w.classList.toggle("buka", v); rw.inert = !v; }; lipat(!hp() && simpanan.ambil("riwayat", "0") === "1"); requestAnimationFrame(() => requestAnimationFrame(() => w.classList.add("siap")));
   const a = new Asisten($(".ai-w", w), { riwayat: () => { const v = !w.classList.contains("buka"); lipat(v); simpanan.taruh("riwayat", v ? "1" : "0"); }, ganti: (id) => { history.replaceState(history.state, "", "/ai" + (id ? "?id=" + id : "")); muatRw(); } }); muatRw(); const tanya = (e) => a.kirim(e.detail); addEventListener("pkl:tanya", tanya); saatPergi(() => { removeEventListener("pkl:tanya", tanya); a.lepas(); });
-  rw.onclick = async (e) => { const x = e.target.closest("[data-x]"), i = e.target.closest("[data-id]"); if (e.target.closest("[data-baru]")) return a.baru(); if (x) { if (await yakin("Hapus percakapan?", "Riwayat percakapan ini akan hilang.")) { await coba(() => api("ai.hapus", { id: +x.dataset.x })); if (a.id == x.dataset.x) a.baru(); else muatRw(); } return; } if (i) a.muat(+i.dataset.id, $(".t", i).textContent); };
+
   const titip = window.pklTitip; window.pklTitip = null; if (titip) a.kirim(titip.teks, titip); else if (d.id) a.muat(d.id, d.judul); else if (!sentuh()) a.fokus();
+}
+
+async function riwayat(a,w,tutup=()=>{}){
+  const d=await coba(()=>api("ai.daftar"));
+  if(!d||!w.isConnected)return;
+  const muat=()=>riwayat(a,w,tutup);
+  const simpan=async r=>{
+    const isi=el(`<div class="susun"><input value="${esc(r?.nama)}" placeholder="Nama proyek" maxlength="60"><textarea rows="5" placeholder="Instruksi AI untuk proyek ini">${esc(r?.instruksi)}</textarea><button class="tb utm">Simpan</button></div>`);
+    const l=lembar({judul:r?"Edit proyek":"Proyek baru",isi});
+    $("button",isi).onclick=e=>coba(async()=>{
+      await api("ruang.simpan",{id:r?.id,nama:$("input",isi).value,instruksi:$("textarea",isi).value});
+      l.tutup();muat();
+    },e.currentTarget);
+  };
+  const kelompok=[...d.ruang,{id:0,nama:"Percakapan lain"}];
+  w.innerHTML=`<div class="rw-d"><button class="opsi" data-tambah>${ikon("folder-plus")} Proyek baru</button>${kelompok.map(r=>`
+    <div class="sebar"><b class="potong">${esc(r.nama)}</b><button class="ib" data-baru="${r.id}" aria-label="Chat baru">${ikon("plus")}</button>
+    ${r.id?`<button class="ib" aria-label="Atur proyek" data-proyek="${r.id}">${ikon("ellipsis")}</button>`:""}</div>
+    ${d.baris.filter(b=>b.ruang===r.id).map(b=>`<div class="sebar baris-ai ${a.id===b.id?"aktif":""}"><button class="potong" data-id="${b.id}">${b.sematkan?ikon("pin","k"):""} ${esc(b.judul)}</button><button class="ib" data-atur="${b.id}" aria-label="Atur chat">${ikon("ellipsis")}</button></div>`).join("")}`).join("")}</div>`;
+  w.onclick=e=>{
+    const b=e.target.closest("button");if(!b)return;
+    const x=b.dataset,r=kelompok.find(y=>y.id===(+(x.proyek||x.baru))),o=d.baris.find(y=>y.id===(+(x.id||x.atur)));
+    if("tambah" in x)return simpan();
+    if("baru" in x){tutup();return a.baru(r.id,r.id?r.nama:"")}
+    if(x.id){tutup();return a.muat(o.id,o.judul)}
+    if(x.proyek)return menu(b,[{teks:"Edit instruksi dan nama",jalankan:()=>simpan(r)},{teks:"Hapus proyek",bahaya:true,jalankan:()=>coba(async()=>{
+      if(await yakin("Hapus proyek?","Percakapan tetap disimpan.")){await api("ruang.hapus",{id:r.id});muat()}
+    })}]);
+    const atur=d=>coba(async()=>{await api("obrolan.atur",{id:o.id,...d});muat()});
+    if(x.atur)menu(b,[
+      {teks:o.sematkan?"Lepas sematan":"Sematkan",ikon:"pin",jalankan:()=>atur({sematkan:!o.sematkan})},
+      {teks:"Ganti judul",ikon:"pen",jalankan:async()=>{const judul=await tanyaTeks("Judul",{nilai:o.judul});if(judul)atur({judul})}},
+      ...kelompok.filter(y=>y.id!==o.ruang).map(y=>({teks:"Pindah ke "+y.nama,ikon:"folder",jalankan:()=>atur({ruang:y.id})})),
+      {teks:"Hapus",bahaya:true,ikon:"trash",jalankan:()=>coba(async()=>{
+        if(await yakin("Hapus percakapan?",o.judul)){await api("ai.hapus",{id:o.id});if(a.id===o.id)a.baru();muat()}
+      })}
+    ]);
+  };
 }

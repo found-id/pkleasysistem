@@ -32,7 +32,7 @@ function db(): PDO {
 /** Perubahan bentuk database. Tambah langkah baru di bawah, jangan ubah yang lama. */
 function migrasi(PDO $db): void {
     $v = fn() => (int) $db->query('PRAGMA user_version')->fetchColumn();
-    if ($v() >= 2) return;
+    if ($v() >= 3) return;
     $db->exec('BEGIN IMMEDIATE');
     if ($v() < 1) $db->exec("ALTER TABLE ingatan ADD COLUMN asal TEXT DEFAULT 'ai'; ALTER TABLE ingatan ADD COLUMN arsip INT DEFAULT 0; UPDATE ingatan SET asal='saya';
         ALTER TABLE anggota ADD COLUMN dipelajari INT DEFAULT 0; ALTER TABLE obrolan ADD COLUMN ringkas TEXT DEFAULT ''; ALTER TABLE obrolan ADD COLUMN sampai INT DEFAULT 0; PRAGMA user_version=1;");
@@ -40,9 +40,48 @@ function migrasi(PDO $db): void {
         $db->exec("ALTER TABLE foto ADD COLUMN kunci TEXT DEFAULT ''; ALTER TABLE foto ADD COLUMN ukecil INT DEFAULT 0; CREATE INDEX IF NOT EXISTS i_kunci ON foto(kunci); PRAGMA user_version=2;");
         foreach ($db->query('SELECT id,file FROM foto')->fetchAll() as $f) $db->prepare('UPDATE foto SET ukecil=? WHERE id=?')->execute([(int) @filesize(DATA . '/media/' . substr($f['file'], 0, 2) . '/k_' . $f['file']), $f['id']]);
     }
+    if ($v() < 3) $db->exec(<<<'S'
+        ALTER TABLE foto ADD COLUMN jenis TEXT DEFAULT 'foto'; ALTER TABLE foto ADD COLUMN durasi INT DEFAULT 0; ALTER TABLE foto ADD COLUMN siap INT DEFAULT 1; ALTER TABLE foto ADD COLUMN tim INT DEFAULT 0;
+        ALTER TABLE proyek ADD COLUMN warna TEXT DEFAULT ''; ALTER TABLE proyek ADD COLUMN utama INT DEFAULT 0;
+        ALTER TABLE obrolan ADD COLUMN ruang INT DEFAULT 0; ALTER TABLE obrolan ADD COLUMN sematkan INT DEFAULT 0; ALTER TABLE obrolan ADD COLUMN kerja INT DEFAULT 0; ALTER TABLE obrolan ADD COLUMN henti INT DEFAULT 0;
+        ALTER TABLE anggota ADD COLUMN wa TEXT DEFAULT ''; ALTER TABLE anggota ADD COLUMN baca_tim INT DEFAULT 0;
+        CREATE TABLE ruang(id INTEGER PRIMARY KEY, anggota INT, nama TEXT, instruksi TEXT DEFAULT '', warna TEXT DEFAULT '', dibuat INT);
+        CREATE TABLE jadwal(id INTEGER PRIMARY KEY, anggota INT, judul TEXT, ket TEXT DEFAULT '', jenis TEXT DEFAULT 'acara', mulai INT, selesai INT DEFAULT 0, ulang TEXT DEFAULT '', utk TEXT DEFAULT 'tim', ingat INT DEFAULT 0, wa INT DEFAULT 1, proyek INT DEFAULT 0, bunyi INT DEFAULT 0, beres INT DEFAULT 0, dibuat INT, diubah INT);
+        CREATE INDEX i_jadwal ON jadwal(bunyi); CREATE INDEX i_jadwal2 ON jadwal(mulai);
+        CREATE TABLE tim_pesan(id INTEGER PRIMARY KEY, anggota INT, isi TEXT DEFAULT '', balas INT DEFAULT 0, terus TEXT DEFAULT '', lampiran TEXT DEFAULT '[]', sebut TEXT DEFAULT '', kartu TEXT DEFAULT '', reaksi TEXT DEFAULT '{}', asal TEXT DEFAULT 'web', nama TEXT DEFAULT '', keadaan TEXT DEFAULT '', kunci TEXT DEFAULT '', waktu INT, rev INT DEFAULT 0, diubah INT DEFAULT 0, dihapus INT DEFAULT 0);
+        CREATE INDEX i_tim_rev ON tim_pesan(rev); CREATE INDEX i_tim_kunci ON tim_pesan(kunci);
+        CREATE TABLE lampiran(id INTEGER PRIMARY KEY, anggota INT, file TEXT, nama TEXT, mime TEXT, ukuran INT, waktu INT);
+        CREATE TABLE notif(id INTEGER PRIMARY KEY, anggota INT, judul TEXT, isi TEXT DEFAULT '', url TEXT DEFAULT '', jenis TEXT DEFAULT '', waktu INT, dibaca INT DEFAULT 0); CREATE INDEX i_notif ON notif(anggota,dibaca);
+        CREATE TABLE wa_kirim(id INTEGER PRIMARY KEY, tujuan TEXT, isi TEXT, sebut TEXT DEFAULT '', waktu INT, dikirim INT DEFAULT 0, coba INT DEFAULT 0, galat TEXT DEFAULT ''); CREATE INDEX i_wa ON wa_kirim(dikirim);
+        CREATE TABLE setuju(id INTEGER PRIMARY KEY, anggota INT, alat TEXT, isi TEXT, ringkas TEXT, asal TEXT DEFAULT 'web', keadaan TEXT DEFAULT 'tunggu', waktu INT);
+        CREATE TABLE laporan(id INTEGER PRIMARY KEY, anggota INT, alasan TEXT, ket TEXT DEFAULT '', tanya TEXT DEFAULT '', jawab TEXT DEFAULT '', asal TEXT DEFAULT 'asisten', keadaan TEXT DEFAULT 'baru', waktu INT);
+        PRAGMA user_version=3;
+        S);
     $db->exec('COMMIT');
 }
-function q(string $sql, array $p = []): PDOStatement { $s = db()->prepare($sql); $s->execute($p); return $s; }
+function q(string $sql, array $p = []): PDOStatement {
+    $s = db()->prepare($sql); $s->execute($p);
+    if (preg_match('/^\s*(?:INSERT(?: OR \w+)? INTO|UPDATE|DELETE FROM)\s+(\w+)/i', $sql, $m) && $s->rowCount()) denyutTandai($m[1]);
+    return $s;
+}
+
+// ---------- denyut: angka versi per tabel. Browser membaca berkas kecil ini, bukan database, untuk tahu ada data baru ----------
+const DENYUT_LEWAT = ['sesi', 'coba', 'versi', 'pesan', 'setuju', 'album_foto'];
+function berkasDenyut(): string { return getenv('PKL_DENYUT') ?: DATA . '/denyut.json'; }
+function denyutTandai(?string $t = null): array {
+    static $x = [];
+    if ($t === null) { $a = $x; $x = []; return $a; }
+    if ($t === 'album_foto') $t = 'album'; if (!in_array($t, DENYUT_LEWAT, true)) $x[$t] = 1;
+    return $x;
+}
+/** Tulis perubahan yang sudah terkumpul. Mengembalikan angka baru tabel yang berubah. */
+function denyut(): array {
+    if (!($t = denyutTandai()) || !($f = @fopen(berkasDenyut(), 'c+'))) return [];
+    flock($f, LOCK_EX); $d = json_decode((string) stream_get_contents($f), true) ?: []; $o = [];
+    foreach ($t as $k => $_) $o[$k] = $d[$k] = ($d[$k] ?? 0) + 1;
+    rewind($f); ftruncate($f, 0); fwrite($f, json_encode($d)); fflush($f); flock($f, LOCK_UN); fclose($f); return $o;
+}
+register_shutdown_function(function () { try { denyut(); } catch (Throwable) {} });
 function semua(string $sql, array $p = []): array { return q($sql, $p)->fetchAll(); }
 function satu(string $sql, array $p = []): ?array { return q($sql, $p)->fetch() ?: null; }
 function nilai(string $sql, array $p = []): mixed { return q($sql, $p)->fetchColumn(); }
@@ -70,7 +109,7 @@ const BAGIAN = ['hitung', 'angka', 'kegiatan', 'peta', 'foto', 'proyek', 'tim', 
 function publik(): array {
     $p = json_decode((string) setelan('publik', ''), true) ?: []; $b = [];
     foreach (BAGIAN as $k) $b[$k] = (bool) ($p['bagian'][$k] ?? setelan("publik_$k", '1') === '1');
-    return ['bagian' => $b, 'jk' => (int) ($p['jk'] ?? 6), 'jf' => (int) ($p['jf'] ?? 9), 'judul' => (string) ($p['judul'] ?? ''), 'teks' => (string) ($p['teks'] ?? ''), 'tim' => (object) ($p['tim'] ?? [])];
+    return ['bagian' => $b, 'jk' => (int) ($p['jk'] ?? 6), 'jf' => (int) ($p['jf'] ?? 9), 'judul' => (string) ($p['judul'] ?? ''), 'teks' => (string) ($p['teks'] ?? ''), 'tim' => (object) ($p['tim'] ?? []), 'gaya' => ($p['gaya'] ?? '') === 'bersih' ? 'bersih' : 'neo'];
 }
 function libur(): array { return json_decode((string) setelan('libur', '{}'), true) ?: []; }
 

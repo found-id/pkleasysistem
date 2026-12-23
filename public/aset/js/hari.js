@@ -18,6 +18,18 @@ export async function lembarHari(t, o = {}) {
     <input data-k="ket" maxlength="200" aria-label="Keterangan" placeholder="Keterangan (opsional)" value="${esc(r?.ket)}">
     <div class="set hr-pub"><div>Tampil di halaman depan</div><button class="saklar" aria-label="Tampil di halaman depan" aria-checked="${r ? !!r.publik : true}"></button></div>
     ${utk !== saya || !APP.saya.ttd ? `<p class="kecil pudar bar">${ikon("signature", "k")}<span>${utk !== saya ? "Tanda tangan ikut hanya kalau " + esc(org.panggil) + " mengizinkan" : 'Tanda tangan belum dibuat. <a href="/pengaturan" style="color:var(--aksen)">Buat sekarang</a>'}</span></p>` : ""}</div>`);
+  const agenda=el('<div class="susun"><button class="tb" data-rencana>'+ikon("calendar")+' Jadwal atau rencana</button></div>');
+  w.append(agenda);
+  const lihat=async()=>{
+    const {aturJadwal}=await import("./agenda.js");
+    $("[data-rencana]",agenda).onclick=()=>aturJadwal(t);
+    const d=await api("kalender.ambil",{dari:t,sampai:t});
+    for(const j of d.jadwal){
+      const b=el('<button class="opsi"><small>'+new Date(j.kali*1000).toTimeString().slice(0,5)+'</small><span class="potong">'+esc(j.judul)+'</span></button>');
+      b.onclick=()=>aturJadwal(t,j);agenda.append(b);
+    }
+  };
+  coba(lihat);
   const jm = {}; for (const b of $$("[data-j]", w)) jm[b.dataset.j] = pilihJam(b, r ? r[b.dataset.j] : t === KINI() ? (b.dataset.j === "masuk" ? (telat() ? APP.jam[0] : jamKini()) : "") : b.dataset.j === "masuk" ? APP.jam[0] : pulangBiasa(t), null, { saran: b.dataset.j === "masuk" ? APP.jam[0] : pulangBiasa(t) });
   const tampil = () => { $(".jamnya", w).classList.toggle("sembunyi", st !== "hadir"); $(".hr-kpl", w).classList.toggle("lebar", st !== "hadir"); }; segmen($(".segmen", w), st, (v) => { st = v; tampil(); }); tampil(); const pb = saklar($(".saklar", w)); pasangPoles($(".poles", w), $('[data-k="kegiatan"]', w), $("[data-poles]", w));
   const l = lembar({ judul: (utk !== saya ? org.panggil + ", " : "") + tgl(t, "sedang"), isi: w, lebar: 500, kelas: "lbr-hari", kaki: `${r ? `<button class="tb polos h" aria-label="Kosongkan hari ini">${ikon("trash", "k")}</button>` : ""}<span class="sp hanya-pc"></span><button class="tb utm s">Simpan</button>`, fokus: "textarea" });
@@ -30,6 +42,7 @@ export async function beranda(r, d) {
   const { kotakAi } = await import("./ai.js"); const k = kotakAi({ kirim: (t, x) => { window.pklTitip = { teks: t, ...x }; pergi("/ai"); } }); $(".tanya-w", r).append(k.el, el('<p class="hati">AI bisa keliru, cek lagi hal penting.</p>')); (await import("./inti.js")).saatPergi(() => k.lepas());
   r.onclick = async (e) => {
     const a = e.target.closest("[data-absen]"); if (a?.dataset.absen === "masuk" && telat()) return lembarHari(KINI(), { baris: null }); if (a) return coba(async () => { const x = await api("hadir.simpan", { tgl: KINI(), status: "hadir", [a.dataset.absen]: jamKini() }); a.classList.add("sukses"); navigator.vibrate?.(18); a.innerHTML = ikon("check") + (a.dataset.absen === "masuk" ? "Selamat bekerja" : "Hati-hati di jalan"); await tunggu(650); pesan(`${a.dataset.absen === "masuk" ? "Masuk" : "Pulang"} jam ${jamKini()}`, urungkan(x.log, segarkan)); segarkan(); }, a);
+    if(e.target.closest("[data-agenda]"))(await import("./agenda.js")).aturJadwal();
     if (e.target.closest("[data-hari]")) lembarHari(KINI(), { baris: d.hari }); if (e.target.closest("[data-foto]")) (await import("./unggah.js")).pilihFoto(); if (e.target.closest("[data-catatan]")) coba(async () => pergi("/catatan?id=" + (await api("catatan.buat", {})).id));
   };
 }
@@ -66,7 +79,7 @@ export function logbook(r, d) {
   const hr = [...new Set([...hariKerja(APP.mulai, kini < APP.selesai ? kini : APP.selesai), ...peta.keys()])].sort().reverse(), kosong = (t) => { const b = peta.get(t); return !b || (b.status === "hadir" && !b.kegiatan.trim()); }; const nk = hr.filter((t) => t !== kini && kosong(t)).length;
   $(".saring", h).innerHTML = `<button class="cip on" data-s="semua">Semua</button><button class="cip" data-s="kosong">Belum diisi${nk ? ` <span class="angka">${nk}</span>` : ""}</button>`; $(".saring", h).style.marginBottom = "6px";
   const gambar = () => { let mg = ""; const x = hr.filter((t) => sar === "semua" || kosong(t)).map((t) => { const b = peta.get(t), s = dari(t); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); const m = iso(s), kpl = m !== mg ? `<div class="mgu">${tgl(m, "pendek")} – ${(s.setDate(s.getDate() + 4), tgl(iso(s), "pendek"))}</div>` : ""; mg = m; const T = punyaku ? "button" : "div"; return `${kpl}<${T} class="lb ${kosong(t) ? "blm" : ""}" data-t="${t}"><span class="tg"><b>${+t.slice(8)}</b><small>${tgl(t, "hari").slice(0, 3)}</small></span><p>${b && b.status !== "hadir" ? `${b.status[0].toUpperCase() + b.status.slice(1)}${b.ket ? ", " + esc(b.ket) : ""}. ` : ""}${b?.kegiatan ? esc(b.kegiatan) : b && b.status !== "hadir" ? "" : b ? "Kegiatan belum ditulis" : "Belum diisi"}</p><span class="jm">${b?.masuk ? `${b.masuk} – ${b.keluar || "…"}` : ""}</span></${T}>`; }).join(""); w.innerHTML = x || `<div class="kosong-hal">${ikon("circle-check")}<b>Semua sudah terisi</b><p>Tidak ada logbook yang kosong.</p></div>`; w.style.animation = "none"; void w.offsetWidth; w.style.animation = "naik .36s var(--halus)"; };
-  let dok = null; const mode = async (v) => { h.classList.toggle("mode-dok", v === "dokumen"); $(".dok", h).hidden = v !== "dokumen"; if (v === "dokumen" && !dok) { dok = true; (await import("./dokumen.js")).dokumen($(".dok", h), d, { gulir: r, punyaku, peta, lembarHari }); } };
+  let dok = null; const mode = async (v) => { h.classList.toggle("mode-dok", v === "dokumen"); $(".dok", h).hidden = v !== "dokumen"; if (v === "dokumen" && !dok) { dok = true; const modul=await import("./dokumen.js"); if(!h.isConnected)return; modul.dokumen($(".dok", h), d, { gulir: r, punyaku, peta, lembarHari }); } };
   const awal = d.tgl ? "ringkas" : simpanan.ambil("logbook", "dokumen"); segmen($("[data-mode]", h), awal, (v) => { simpanan.taruh("logbook", v); if (v === "ringkas" && dok) return dok = null, segarkan(); mode(v); }); mode(awal);
   gambar(); h.onclick = (e) => { const s = e.target.closest("[data-s]"), t = e.target.closest("button[data-t]"); if (s) { sar = s.dataset.s; $$("[data-s]", h).forEach((x) => x.classList.toggle("on", x === s)); gambar(); } if (t) lembarHari(t.dataset.t, { baris: peta.get(t.dataset.t) || null }); };
   if (d.tgl) { const x = $(`[data-t="${d.tgl}"]`, w); if (x) { x.scrollIntoView({ block: "center" }); x.classList.add("tandai"); } setelUrl("/logbook"); }

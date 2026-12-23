@@ -1,5 +1,5 @@
 // Tampilan Dokumen: halaman A4 bertabel yang diketik langsung seperti Word. Tersimpan sendiri per baris.
-import { $, $$, el, esc, ikon, api, coba, pesan, urungkan, lembar, menu, melayang, kalender, segmen, saklar, iso, dari, tgl, APP, hp, tunda, simpanan, saatPergi, segarkan, yakin } from "./inti.js";
+import { $, $$, el, esc, ikon, api, coba, pesan, urungkan, lembar, menu, melayang, kalender, segmen, saklar, iso, dari, tgl, APP, hp, tunda, simpanan, sebelumPergi, saatPergi, segarkan, yakin } from "./inti.js";
 import { hariKerja } from "./hari.js";
 const JENIS = { presensi: "Kehadiran", bimbingan: "Bimbingan", seminar: "Seminar", revisi: "Revisi" }, CETAK = { presensi: "presensi", bimbingan: "konsultasi", seminar: "ikut-seminar", revisi: "revisi" };
 const KAMPUS = (t) => { const d = dari(t); return `${tgl(t, "hari")}, ${String(d.getDate()).padStart(2, "0")} ${tgl(t, "bln")} ${d.getFullYear()}`; };
@@ -52,8 +52,13 @@ export function dokumen(w, d, o) {
   // ---------- simpan ----------
   const isiSel = (e) => e.innerText.replace(/\u00a0/g, " ").replace(/\r/g, "").trim(), kunci = (tr) => tr.dataset.t || tr;
   const tandai = (tr, k, v) => { const q = kunci(tr); if (!nanti.has(q)) nanti.set(q, { tr, d: {}, j: jenis }); const n = nanti.get(q); n.d[k] = v; clearTimeout(n.jam); n.jam = setTimeout(() => kirim(q), 1100); status("Menulis…"); };
-  let antre = Promise.resolve(); const kirim = (q) => { const n = nanti.get(q); if (!n) return antre; clearTimeout(n.jam); nanti.delete(q); return (antre = antre.then(() => simpan(n)).catch((g) => { status("Belum tersimpan"); pesan(g.message || "Belum tersimpan", { ikon: "triangle-alert" }); if (g.jaringan) { const l = nanti.get(q); nanti.set(q, { ...n, d: { ...n.d, ...l?.d }, jam: setTimeout(() => kirim(q), 4000) }); } })); };
-  const semua = () => Promise.all([...nanti.keys()].map(kirim));
+  let antre = Promise.resolve(); const kirim = (q) => { const n = nanti.get(q); if (!n) return antre; clearTimeout(n.jam); nanti.delete(q); return (antre = antre.then(() => simpan(n)).catch((g) => { status("Belum tersimpan"); pesan(g.message || "Belum tersimpan", { ikon: "triangle-alert" }); { const l = nanti.get(q); nanti.set(q, { ...n, d: { ...n.d, ...l?.d }, jam: g.jaringan ? setTimeout(() => kirim(q), 4000) : null }); } })); };
+  const semua = async () => {
+    for(const k of [...nanti.keys()])kirim(k);
+    await antre;
+    return !nanti.size;
+  };
+  sebelumPergi(semua);
   async function simpan({ tr, d: x, j }) {
     if (j === "presensi") {
       const t = tr.dataset.t; for (const c of ["a", "b"]) if ("+" + c in x) { await api("dok.simpan", { sel: { t, k: c, v: x["+" + c] } }); (A.isi[t] ??= {})[c] = x["+" + c]; delete x["+" + c]; }

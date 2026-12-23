@@ -11,29 +11,34 @@ if (PHP_SAPI === 'cli-server' && $jalur !== '/' && !str_contains($jalur, '..') &
     readfile(__DIR__ . $jalur); return true;
 }
 require __DIR__ . '/../app/inti.php';
-require AKAR . '/app/aksi.php';
+require AKAR . '/app/aksi.php'; require AKAR . '/app/tim.php'; if (is_file(AKAR . '/app/video.php')) require_once AKAR . '/app/video.php';
 ini_set('display_errors', '0'); ini_set('log_errors', '1'); ini_set('error_log', DATA . '/galat.log');
 header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: same-origin'); header('X-Frame-Options: SAMEORIGIN');
-header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https://www.cloudflare.com; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https://www.cloudflare.com; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
 
 $SAYA = saya(); $VIA = ($SAYA['alat'] ?? '') === 'monitor' ? 'monitor' : 'web'; $pos = $_SERVER['REQUEST_METHOD'] === 'POST';
-function jawab(array $d, int $kode = 200): never { http_response_code($kode); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
+function jawab(array $d, int $kode = 200): never { if ($x = denyut()) header('X-Denyut: ' . json_encode($x)); http_response_code($kode); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
 function pindah(string $u): never { header("Location: $u", true, 303); exit; }
 function halaman(string $n, array $v = []): never { global $SAYA; $__f = AKAR . "/app/halaman/$n.php"; extract($v); header('Content-Type: text/html; charset=utf-8'); header('Cache-Control: private, no-cache'); require $__f; exit; }
 
 try {
     // ---------- foto & tanda tangan ----------
-    if (preg_match('~^/m/(k_)?([0-9a-f]{24}\.(webp|jpg))$~', $jalur, $m)) {
-        if (!$SAYA && !(publik()['bagian']['foto'] && nilai('SELECT 1 FROM foto WHERE file=? AND publik=1 AND dihapus IS NULL', [$m[2]]))) { http_response_code(404); exit; }
+    if (preg_match('~^/m/(k_)?([0-9a-f]{24}\.(webp|jpg|mp4))$~', $jalur, $m)) {
+        if (!$SAYA && !(publik()['bagian']['foto'] && nilai('SELECT 1 FROM foto WHERE file=? AND publik=1 AND tim=0 AND siap=1 AND dihapus IS NULL', [$m[2]]))) { http_response_code(404); exit; }
+        if ($m[3] === 'mp4' && !$m[1]) kirimVideo(folderMedia($m[2]) . $m[2]);
         berkasStatis(folderMedia($m[2]) . $m[1] . $m[2], $m[1] || $m[3] === 'webp' ? null : 'image/jpeg');
     }
     if (preg_match('~^/ttd/(\d+-[0-9a-f]{16}\.png)$~', $jalur, $m)) { if (!$SAYA) { http_response_code(404); exit; } berkasStatis(DATA . '/ttd/' . $m[1], 'image/png'); }
+
+    if ($jalur === '/denyut') { header('Content-Type: application/json'); header('Cache-Control: no-store'); echo @file_get_contents(berkasDenyut()) ?: '{}'; exit; }
+    if (preg_match('~^/lampiran/(\d+)$~', $jalur, $m)) { $l = $SAYA ? satu('SELECT * FROM lampiran WHERE id=?', [(int) $m[1]]) : null; if (!$l || !is_file($f = DATA . '/lampiran/' . $l['file'])) { http_response_code(404); exit; } header('Content-Type: ' . ($l['mime'] === 'pdf' ? 'application/pdf' : 'application/octet-stream')); header('Content-Disposition: ' . ($l['mime'] === 'pdf' ? 'inline' : 'attachment') . "; filename*=UTF-8''" . rawurlencode($l['nama'])); header('Content-Length: ' . filesize($f)); header('Cache-Control: private, max-age=86400'); readfile($f); exit; }
 
     // ---------- API ----------
     if (str_starts_with($jalur, '/api/')) {
         if (!$pos || ($_SERVER['HTTP_X_PKL'] ?? '') !== '1') jawab(['galat' => 'Permintaan tidak dikenal.'], 400);
         $n = substr($jalur, 5);
         $in = str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') ? (json_decode((string) file_get_contents('php://input'), true) ?: []) : $_POST;
+        if (str_starts_with($n, 'bot.')) { $k = (string) setelan('bot_token', ''); if ($k === '' || !hash_equals($k, (string) ($_SERVER['HTTP_X_BOT'] ?? ''))) jawab(['galat' => 'Tidak dikenal.'], 401); require AKAR . '/app/ai.php'; ignore_user_abort(true); $VIA = 'WA'; jawab(aksiBot($n, $in) + ['ok' => true]); }
         if ($n === 'masuk') {
             $ip = $_SERVER['REMOTE_ADDR'] ?? ''; $id = (int) ($in['anggota'] ?? 0);
             // Batas per orang ketat. Batas per IP longgar, karena di VPS semua orang bisa terlihat dari satu IP proxy.
@@ -55,8 +60,12 @@ try {
                 'ai.model' => jawab(['model' => modelAi(!empty($in['segar'])), 'lite' => modelPilihan('lite'), 'lite2' => modelPilihan('lite2')]),
                 'ai.ringkas' => jawab(['teks' => buatRingkasan($SAYA)]),
                 'ai.belajar' => jawab(belajar($SAYA)),
-                'ai.daftar' => jawab(['aktif' => kunciAi() !== '', 'baris' => semua('SELECT id,judul,diubah FROM obrolan WHERE anggota=? ORDER BY diubah DESC LIMIT 60', [$SAYA['id']])]),
-                'ai.baca' => jawab(['pesan' => riwayatObrolan((int) ($in['id'] ?? 0), $SAYA)]),
+                'ai.daftar' => jawab(['aktif' => kunciAi() !== '', 'baris' => semua('SELECT id,judul,diubah,ruang,sematkan FROM obrolan WHERE anggota=? ORDER BY sematkan DESC, diubah DESC LIMIT 120', [$SAYA['id']]), 'ruang' => semua('SELECT * FROM ruang WHERE anggota=? ORDER BY nama COLLATE NOCASE', [$SAYA['id']])]),
+                'ai.baca' => jawab(['pesan' => segarkanKartu(riwayatObrolan((int) ($in['id'] ?? 0), $SAYA)), 'kerja' => (int) nilai('SELECT kerja FROM obrolan WHERE id=?', [(int) ($in['id'] ?? 0)]) > time() - 280]),
+                'ai.henti' => (function () use ($in, $SAYA) { q('UPDATE obrolan SET henti=1 WHERE id=? AND anggota=?', [(int) ($in['id'] ?? 0), $SAYA['id']]); jawab(['ok' => true]); })(),
+                'ai.setuju' => jawab(putuskan((int) ($in['id'] ?? 0), !empty($in['ya']), $SAYA)),
+                'ai.tim' => (function () use ($in) { jawabTim((int) ($in['id'] ?? 0)); jawab(['ok' => true]); })(),
+                'ai.rangkum' => jawab(['ada' => rangkumTim(true)]),
                 'ai.hapus' => (function () use ($in, $SAYA) { $i = (int) ($in['id'] ?? 0); if (q('DELETE FROM obrolan WHERE id=? AND anggota=?', [$i, $SAYA['id']])->rowCount()) q('DELETE FROM pesan WHERE obrolan=?', [$i]); jawab(['ok' => true]); })(),
                 default => jawab(['galat' => 'Aksi tidak dikenal.'], 404),
             };
@@ -72,13 +81,13 @@ try {
     if (in_array($jalur, ['/cetak', '/word', '/excel', '/cadangan'], true)) {
         require AKAR . '/app/dokumen.php'; $b = teks($_GET, 'b', 30); $bl = teks($_GET, 'bulan', 7); $a = satu('SELECT * FROM anggota WHERE id=?', [(int) ($_GET['a'] ?? $SAYA['id'])]) ?? $SAYA;
         if ($jalur === '/excel') { kirimExcel($bl); exit; }
-        if ($jalur === '/cadangan') { wajibAdmin($SAYA); $t = DATA . '/cadangan-' . bin2hex(random_bytes(4)) . '.sqlite'; db()->exec('VACUUM INTO ' . db()->quote($t)); $c = new PDO("sqlite:$t"); $c->exec("DELETE FROM sesi; DELETE FROM setelan WHERE k='gemini_key'; UPDATE anggota SET pin=''"); $c->exec('VACUUM'); $c = null; header('Content-Type: application/vnd.sqlite3'); header('Content-Disposition: attachment; filename="pkl-' . date('Y-m-d') . '.sqlite"'); readfile($t); @unlink($t); exit; }
+        if ($jalur === '/cadangan') { wajibAdmin($SAYA); $t = DATA . '/cadangan-' . bin2hex(random_bytes(4)) . '.sqlite'; db()->exec('VACUUM INTO ' . db()->quote($t)); $c = new PDO("sqlite:$t"); $c->exec("DELETE FROM sesi; DELETE FROM setelan WHERE k IN ('gemini_key','bot_token','wa_kode') OR k LIKE 'wa_minta_%'; UPDATE anggota SET pin=''"); $c->exec('VACUUM'); $c = null; header('Content-Type: application/vnd.sqlite3'); header('Content-Disposition: attachment; filename="pkl-' . date('Y-m-d') . '.sqlite"'); readfile($t); @unlink($t); exit; }
         if (!judulBerkas($b)) { http_response_code(404); exit('Berkas tidak dikenal.'); }
         if ($jalur === '/word') { kirimWord($b, $a, $bl); exit; }
         header('Content-Type: text/html; charset=utf-8'); header('Cache-Control: no-store'); echo halamanCetak($b, $a, $bl); exit;
     }
     $n = substr($jalur, 1);
-    if (in_array($n, ['beranda', 'absensi', 'logbook', 'galeri', 'catatan', 'ai', 'berkas', 'proyek', 'log', 'pengaturan', 'situs'], true)) { rapikan(); $hal = $n; ob_start(); require AKAR . "/app/halaman/$hal.php"; $isi = ob_get_clean(); halaman('rangka', ['isi' => $isi, 'n' => $hal, 'judul' => $judul, 'data' => $data ?? [], 'kelas' => $kelas ?? '', 'alat' => $alat ?? '']); }
+    if (in_array($n, ['beranda', 'absensi', 'logbook', 'galeri', 'catatan', 'ai', 'berkas', 'proyek', 'log', 'pengaturan', 'situs', 'kalender', 'tim', 'lainnya', 'wa', 'laporan'], true)) { rapikan(); $hal = $n; ob_start(); require AKAR . "/app/halaman/$hal.php"; $isi = ob_get_clean(); halaman('rangka', ['isi' => $isi, 'n' => $hal, 'judul' => $judul, 'data' => $data ?? [], 'kelas' => $kelas ?? '', 'alat' => $alat ?? '']); }
     http_response_code(404); halaman('hilang');
 } catch (Galat $g) {
     if (str_starts_with($jalur, '/api/')) jawab(['galat' => $g->getMessage()], 422);

@@ -1,14 +1,14 @@
 // Galeri: kisi per hari, cubit untuk ukuran, pilih dengan tahan/geser, dan penampil layar penuh.
-import { $, $$, el, esc, ikon, api, coba, pesan, menu, lembar, yakin, tanyaTeks, iso, tgl, APP, hp, sentuh, simpanan, saatPergi, setelUrl, pasangLapisLuar, pergi } from "./inti.js";
-import { pilihFoto, siapkan, besar } from "./unggah.js";
-const m = (f) => `/m/${f.file}`, mk = (f) => `/m/k_${f.file}`, hariFoto = (f) => iso(new Date(f.diambil * 1000)), jamFoto = (f) => new Date(f.diambil * 1000).toTimeString().slice(0, 5).replace(":", ".");
+import { pantau, $, $$, el, esc, ikon, api, coba, pesan, menu, lembar, yakin, tanyaTeks, iso, tgl, APP, hp, sentuh, simpanan, saatPergi, setelUrl, pasangLapisLuar, pergi } from "./inti.js";
+import { lama, pilihFoto, siapkan, besar } from "./unggah.js";
+const m = (f) => `/m/${f.file}`, mk = (f) => f.jenis==="video"&&f.siap!==1?"/aset/logo.svg":`/m/k_${f.file}`, hariFoto = (f) => iso(new Date(f.diambil * 1000)), jamFoto = (f) => new Date(f.diambil * 1000).toTimeString().slice(0, 5).replace(":", ".");
 
 export function galeri(r, d) {
   const g = $(".gal", r), isi = $(".gal-isi", g), bar = $(".gal-kat", g); let foto = d.foto, album = d.album, dalam = d.isi, tapis = "semua", pilih = null, daftar = [], terakhir = null, ukur = simpanan.ambil("ukuran", 2);
   const isiAlbum = (id) => new Set(dalam.filter((x) => x[0] === id).map((x) => x[1]));
   const saring = () => { const h = foto.filter((f) => !f.dihapus); if (tapis === "semua") return h; if (tapis === "favorit") return h.filter((f) => f.favorit); if (tapis === "sampah") return foto.filter((f) => f.dihapus); if (tapis.startsWith("al:")) { const s = isiAlbum(+tapis.slice(3)); return h.filter((f) => s.has(f.id)); } return h.filter((f) => f.kategori === tapis); };
   const cip = () => { const ada = new Set(foto.filter((f) => !f.dihapus).map((f) => f.kategori)), aktif = tapis.startsWith("al:") || tapis === "album" ? "album" : tapis; bar.innerHTML = [["semua", "Semua"], ["favorit", "Favorit", "heart"], ["album", tapis.startsWith("al:") ? album.find((a) => a.id === +tapis.slice(3))?.nama || "Album" : "Album", "layers"], ...APP.kategori.filter((k) => ada.has(k)).map((k) => [k, k]), ...(foto.some((f) => f.dihapus) ? [["sampah", "Baru dihapus", "trash"]] : [])].map(([v, t, i]) => `<button class="cip ${aktif === v ? "on" : ""}" data-t="${v}">${i ? ikon(i, "k") : ""}${esc(t)}</button>`).join(""); };
-  const ubin = (f) => `<button class="ub ${pilih?.has(f.id) ? "pl" : ""}" data-id="${f.id}" style="--r:${(f.w / f.h).toFixed(3)};background:${f.warna}" aria-label="${esc(f.judul || "Foto " + tgl(hariFoto(f), "pendek"))}"><img src="${mk(f)}" alt="" loading="lazy" decoding="async" draggable="false">${f.favorit ? ikon("heart", "isi fv") : ""}<span class="ct">${ikon("check")}</span></button>`;
+  const ubin = (f) => `<button class="ub ${pilih?.has(f.id) ? "pl" : ""}" data-id="${f.id}" style="--r:${(f.w / f.h).toFixed(3)};background:${f.warna}" aria-label="${esc(f.judul || "Foto " + tgl(hariFoto(f), "pendek"))}">${f.jenis==="video"&&f.siap!==1?"":`<img src="${mk(f)}" alt="" loading="lazy" decoding="async" draggable="false">`}${f.jenis==="video"?`<span class="durasi">${ikon("play","k")} ${f.siap===1?lama(f.durasi):f.siap<0?"Gagal":"Diproses"}</span>`:""}${f.favorit ? ikon("heart", "isi fv") : ""}<span class="ct">${ikon("check")}</span></button>`;
   const ukuran = () => { isi.style.setProperty("--kol", [6, 4, 3, 2, 1][ukur]); isi.style.setProperty("--tg", [92, 132, 184, 256, 380][ukur] + "px"); isi.classList.toggle("satu", ukur === 4); simpanan.taruh("ukuran", ukur); $(".gal-uk input", g).value = ukur; };
   const gambar = () => {
     cip(); g.classList.toggle("memilih", !!pilih); if (tapis === "album") return gambarAlbum(); daftar = saring();
@@ -18,6 +18,14 @@ export function galeri(r, d) {
   };
   const gambarAlbum = () => { daftar = []; isi.innerHTML = `<div class="alb">${album.map((a) => { const s = isiAlbum(a.id), x = foto.filter((f) => !f.dihapus && s.has(f.id)); return `<div class="al" role="button" tabindex="0" data-al="${a.id}"><div class="al-g">${x.slice(0, 1).map((f) => `<img src="${mk(f)}" alt="" loading="lazy">`).join("") || ikon("images")}</div><span class="bar"><b class="potong isi2">${esc(a.nama)}</b><button class="ib" data-alm="${a.id}" aria-label="Atur album">${ikon("ellipsis", "k")}</button></span><small>${x.length} foto</small></div>`; }).join("")}<div class="al" role="button" tabindex="0" data-al="baru"><div class="al-g baru">${ikon("plus")}</div><b>Album baru</b><small>Kelompokkan foto</small></div></div>`; };
   ukuran(); gambar();
+  let urutan=0;
+  pantau("foto album",()=>coba(async()=>{
+    const n=++urutan, x=await api("foto.daftar");
+    if(!g.isConnected||n!==urutan)return;
+    foto=x.foto;album=x.album;dalam=x.isi;
+    if(pilih)for(const id of pilih)if(!foto.some(f=>f.id===id))pilih.delete(id);
+    gambar();if(pilih)hitung();
+  }));
 
   // ---------- pilih ----------
   const alat = el(`<div class="gal-pilih" hidden><button class="ib" data-a="batal" aria-label="Batal">${ikon("x")}</button><b class="angka isi2 potong"></b></div>`); g.append(alat);
@@ -74,18 +82,52 @@ export function penampil(daftar, i, o = {}) {
   const pg = $(".lht-pg", v), bg = $(".lht-bg", v), film = $(".lht-film", v), lepas = pasangLapisLuar(() => tutup()); let z = 1, x = 0, y = 0, W = innerWidth, H = innerHeight, tutupan = false; const CEL = 24;
   film.innerHTML = daftar.length > 1 ? daftar.map((f, n) => `<button data-n="${n}" style="background:${f.warna}" aria-label="Foto ${n + 1}"><img src="${mk(f)}" alt="" loading="lazy"></button>`).join("") : "";
   const kotak = (f) => { const s = Math.min(W / f.w, H / f.h, Math.max(1, Math.min(W, 1400) / f.w)); return [f.w * s, f.h * s]; };
-  const slaid = (n) => { const f = daftar[n]; if (!f) return ""; const [w, h] = kotak(f); return `<div class="sl" data-n="${n}" style="transform:translateX(${(n - i) * (W + CEL)}px)"><div class="ft" style="width:${w}px;height:${h}px;background-image:url(${mk(f)})"><img src="${m(f)}" alt="${esc(f.judul)}" draggable="false"></div></div>`; };
+  const slaid = f => {
+    const s=el(`<div class="sl" data-foto="${f.id}"><div class="ft"></div></div>`), kot=$(".ft",s);
+    if(f.siap!==0&&f.siap!==-1)kot.style.backgroundImage=`url(${mk(f)})`;
+    if(f.jenis==="video"){
+      if(f.siap!==1)kot.textContent=f.siap<0?"Pemrosesan gagal. Unggah ulang video.":"Sedang mengompres video…";
+      else kot.innerHTML=`<video preload="none" playsinline poster="${mk(f)}" src="${m(f)}"></video><div class="kendali">
+        <button class="ib" data-putar aria-label="Putar">${ikon("play")}</button><button class="lintasan" aria-label="Posisi video"><i></i></button><small>${lama(f.durasi)}</small><button class="ib" data-suara aria-label="Suara">${ikon("volume")}</button></div>`;
+      const video=$("video",kot);
+      if(video){
+        const b=$("[data-putar]",kot);
+        b.onclick=()=>video.paused?coba(()=>video.play()):video.pause();
+        video.onplay=video.onpause=()=>{b.innerHTML=ikon(video.paused?"play":"pause");b.ariaLabel=video.paused?"Putar":"Jeda"};
+        video.ontimeupdate=()=>{$(".lintasan i",kot).style.width=(100*video.currentTime/(video.duration||1))+"%";$("small",kot).textContent=lama(video.currentTime)};
+        $(".lintasan",kot).onclick=e=>{if(video.duration)video.currentTime=video.duration*(e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth};
+        $("[data-suara]",kot).onclick=e=>{video.muted=!video.muted;e.currentTarget.innerHTML=ikon(video.muted?"volume-x":"volume")};
+      }
+    }else{
+      const img=new Image();img.alt=f.judul||"";img.draggable=false;img.src=m(f);kot.append(img);
+      img.decode().then(()=>{if(img.isConnected&&s.dataset.foto==f.id)img.classList.add("siap")}).catch(()=>{});
+    }
+    return s;
+  };
   const ft = () => $(`.sl[data-n="${i}"] .ft`, pg), isiJudul = () => { const f = daftar[i]; $("header b", v).textContent = f.judul || tgl(hariFoto(f), "sedang"); $("header small", v).textContent = f.judul ? tgl(hariFoto(f), "sedang") : `${jamFoto(f)} WITA`; $('[data-v="fav"]', v)?.classList.toggle("suka", !!f.favorit); $$("button", film).forEach((b, n) => b.classList.toggle("on", n === i)); const b = film.children[i]; if (b) film.scrollTo({ left: b.offsetLeft - film.clientWidth / 2 + b.offsetWidth / 2, behavior: "smooth" }); };
-  const pasang = () => { z = 1; x = y = 0; pg.style.transition = "none"; pg.style.transform = ""; pg.innerHTML = [i - 1, i, i + 1].map(slaid).join(""); $$("img", pg).forEach((g) => (g.complete ? g.classList.add("siap") : (g.onload = () => g.classList.add("siap")))); isiJudul(); };
+  const pasang = () => {
+    clearTimeout(ke.t);ke.t=0;z=1;x=y=0;pg.style.transition="none";pg.style.transform="";
+    const ada=new Map($$(".sl",pg).map(s=>[+s.dataset.foto,s]));
+    for(const n of [i-1,i,i+1]){
+      const f=daftar[n];if(!f)continue;
+      const s=ada.get(f.id)||slaid(f);ada.delete(f.id);
+      if(s.parentNode!==pg)pg.append(s);
+      s.dataset.n=n;s.style.transform=`translateX(${(n-i)*(W+CEL)}px)`;
+      const [w,h]=kotak(f);Object.assign($(".ft",s).style,{width:w+"px",height:h+"px",transform:"",transition:"none"});
+      if(n!==i)$("video",s)?.pause();
+    }
+    for(const s of ada.values()){$("video",s)?.pause();s.remove()}
+    isiJudul();
+  };
   const zoom = (a) => { const e = ft(); if (!e) return; e.style.transition = a ? "transform .32s var(--halus)" : "none"; e.style.transform = `translate(${x}px,${y}px) scale(${z})`; v.classList.toggle("besar", z > 1); }; const batas = () => { const [w, h] = kotak(daftar[i]), mx = Math.max(0, (w * z - W) / 2), my = Math.max(0, (h * z - H) / 2); x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y)); };
-  const ke = (n) => { if (!daftar[i + n]) { pg.style.transition = "transform .32s var(--halus)"; pg.style.transform = ""; return; } pg.style.transition = "transform .34s var(--halus)"; pg.style.transform = `translateX(${-n * (W + CEL)}px)`; i += n; isiJudul(); clearTimeout(ke.t); ke.t = setTimeout(pasang, 330); };
+  const ke = (n) => { if(ke.t){pasang();void pg.offsetWidth} ft()?.querySelector("video")?.pause(); if (!daftar[i + n]) { pg.style.transition = "transform .32s var(--halus)"; pg.style.transform = ""; return; } pg.style.transition = "transform .34s var(--halus)"; pg.style.transform = `translateX(${-n * (W + CEL)}px)`; i += n; isiJudul(); clearTimeout(ke.t); ke.t = setTimeout(pasang, 330); };
   const loncat = (n) => { i = n; pasang(); };
   const terbang = (masuk) => { const f = daftar[i], a = o.asal?.(f), e = ft(); if (!a || !e || matchMedia("(prefers-reduced-motion: reduce)").matches) return false; if (!masuk) a.scrollIntoView({ block: "nearest" }); const p = a.getBoundingClientRect(), q = e.getBoundingClientRect(), s = Math.max(p.width / q.width, p.height / q.height), dx = p.left + p.width / 2 - q.left - q.width / 2, dy = p.top + p.height / 2 - q.top - q.height / 2, cx = Math.max(0, (q.width * s - p.width) / 2 / s), cy = Math.max(0, (q.height * s - p.height) / 2 / s); const kf = [{ transform: `translate(${x + dx}px,${y + dy}px) scale(${s * (masuk ? 1 : z)})`, clipPath: `inset(${cy}px ${cx}px round 8px)` }, { transform: `translate(${x}px,${y}px) scale(${z})`, clipPath: "inset(0px 0px round 0px)" }]; a.style.visibility = "hidden"; const an = e.animate(masuk ? kf : kf.reverse(), { duration: masuk ? 380 : 320, easing: "cubic-bezier(.32,.72,0,1)", fill: masuk ? "none" : "forwards" }); an.onfinish = () => (a.style.visibility = ""); return true; };
-  function tutup() { if (tutupan) return; tutupan = true; lepas(); if (document.fullscreenElement) document.exitFullscreen(); v.classList.add("pergi"); if (!terbang(false)) pg.animate([{ opacity: 1 }, { opacity: 0, scale: 0.96 }], { duration: 200, fill: "forwards" }); removeEventListener("keydown", tombol, true); removeEventListener("resize", ubahUk); setTimeout(() => { v.remove(); $$(".ub").forEach((u) => (u.style.visibility = "")); if (o.kotor) o.ubah?.(); }, 330); }
+  function tutup() { if (tutupan) return; tutupan = true; clearTimeout(ke.t); $$("video",pg).forEach(x=>x.pause()); lepas(); if (document.fullscreenElement) document.exitFullscreen(); v.classList.add("pergi"); if (!terbang(false)) pg.animate([{ opacity: 1 }, { opacity: 0, scale: 0.96 }], { duration: 200, fill: "forwards" }); removeEventListener("keydown", tombol, true); removeEventListener("resize", ubahUk); setTimeout(() => { v.remove(); $$(".ub").forEach((u) => (u.style.visibility = "")); if (o.kotor) o.ubah?.(); }, 330); }
   const ubahUk = () => { W = innerWidth; H = innerHeight; pasang(); }; addEventListener("resize", ubahUk);
   // ---------- gerakan ----------
   const jari = new Map(); let mulai = null, arah = "", ketuk = 0, tk; const jarak = () => { const [a, b] = [...jari.values()]; return Math.hypot(a.x - b.x, a.y - b.y); }, tengah = () => { const [a, b] = [...jari.values()]; return [(a.x + b.x) / 2 - W / 2, (a.y + b.y) / 2 - H / 2]; };
-  pg.addEventListener("pointerdown", (e) => { if (e.button) return; pg.setPointerCapture(e.pointerId); jari.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (jari.size === 1) { mulai = { x: e.clientX, y: e.clientY, px: x, py: y, t: e.timeStamp }; arah = ""; } else if (jari.size === 2) { const [cx, cy] = tengah(); mulai = { j: jarak(), z, px: x, py: y, cx, cy }; arah = "cubit"; pg.style.transform = ""; } });
+  pg.addEventListener("pointerdown", (e) => { if(e.button||e.target.closest(".kendali"))return; if(ke.t)pasang(); pg.setPointerCapture(e.pointerId); jari.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (jari.size === 1) { mulai = { x: e.clientX, y: e.clientY, px: x, py: y, t: e.timeStamp }; arah = ""; } else if (jari.size === 2) { const [cx, cy] = tengah(); mulai = { j: jarak(), z, px: x, py: y, cx, cy }; arah = "cubit"; pg.style.transform = ""; } });
   pg.addEventListener("pointermove", (e) => { const p = jari.get(e.pointerId); if (!p || !mulai) return; p.x = e.clientX; p.y = e.clientY; if (arah === "cubit" && jari.size === 2) { const nz = Math.min(6, Math.max(0.7, (mulai.z * jarak()) / mulai.j)), [cx, cy] = tengah(); x = cx - ((mulai.cx - mulai.px) * nz) / mulai.z; y = cy - ((mulai.cy - mulai.py) * nz) / mulai.z; z = nz; return zoom(); } if (arah === "cubit") return; const dx = e.clientX - mulai.x, dy = e.clientY - mulai.y; if (!arah && Math.hypot(dx, dy) > 7) arah = z > 1.02 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "x" : "y"; if (arah === "pan") { x = mulai.px + dx; y = mulai.py + dy; zoom(); } else if (arah === "x") { const u = !daftar[i + (dx < 0 ? 1 : -1)]; pg.style.transition = "none"; pg.style.transform = `translateX(${u ? dx * 0.3 : dx}px)`; } else if (arah === "y") { const s = Math.max(0.6, 1 - Math.abs(dy) / 900), f = ft(); f.style.transition = "none"; f.style.transform = `translate(${dx}px,${dy}px) scale(${s})`; bg.style.opacity = Math.max(0, 1 - Math.abs(dy) / 380); } });
   const lepasJari = (e) => { if (!jari.has(e.pointerId)) return; jari.delete(e.pointerId); if (!mulai) return; if (arah === "cubit") { if (jari.size) return; if (z < 1.05) { z = 1; x = y = 0; } else batas(); zoom(true); mulai = null; return; } const dx = e.clientX - mulai.x, dy = e.clientY - mulai.y, dt = e.timeStamp - mulai.t; if (arah === "pan") { batas(); zoom(true); } else if (arah === "x") { const cepat = Math.abs(dx) / dt > 0.45; Math.abs(dx) > W * 0.28 || cepat ? ke(dx < 0 ? 1 : -1) : ke(99999); } else if (arah === "y") { if (Math.abs(dy) > 110 || (Math.abs(dy) > 30 && Math.abs(dy) / dt > 0.6)) { x = dx; y = dy; z = Math.max(0.6, 1 - Math.abs(dy) / 900); tutup(); } else { bg.style.opacity = ""; zoom(true); } } else if (e.type === "pointerup") { const kini = e.timeStamp; if (kini - ketuk < 280) { clearTimeout(tk); ketuk = 0; if (z > 1) { z = 1; x = y = 0; } else { z = 2.5; x = -(e.clientX - W / 2) * 1.5; y = -(e.clientY - H / 2) * 1.5; batas(); } zoom(true); } else { ketuk = kini; const luar = !e.target.closest?.(".ft") && !document.elementsFromPoint(e.clientX, e.clientY).some((q) => q.classList.contains("ft")); tk = setTimeout(() => (luar && !sentuh() ? tutup() : v.classList.toggle("polos")), 285); } } mulai = null; }; pg.addEventListener("pointerup", lepasJari); pg.addEventListener("pointercancel", lepasJari);
   pg.addEventListener("wheel", (e) => { e.preventDefault(); const n = Math.min(6, Math.max(1, z * (e.deltaY < 0 ? 1.18 : 0.85))), cx = e.clientX - W / 2, cy = e.clientY - H / 2; x = cx - ((cx - x) * n) / z; y = cy - ((cy - y) * n) / z; z = n; if (z === 1) x = y = 0; batas(); zoom(); }, { passive: false });

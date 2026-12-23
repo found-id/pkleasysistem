@@ -6,7 +6,12 @@ Aplikasi absensi, logbook, galeri, catatan, berkas kampus, dan asisten AI untuk 
 - Klik `Buka PKL UT.vbs`, atau `php -S localhost:8123 -t public public/index.php`.
 - `Buka di HP.bat` membuka akses lewat WiFi yang sama (port 8130).
 - Data ada di `data/` (tidak masuk git). Saat menguji, salin dulu lalu pakai `PKL_DATA=/folder/salinan`. Jangan menguji pada data asli.
-- `PKL_GEMINI` mengganti alamat Gemini untuk uji coba. Kunci Gemini tersimpan di tabel `setelan`, bisa diganti dari Pengaturan.
+- Gunakan `PKL_GEMINI_URL` dengan garis miring terakhir dan `GEMINI_API_KEY` tiruan untuk uji lokal. Arahkan `PKL_DENYUT` ke salinan juga.
+- Migrasi 3 menambah jadwal, chat, laporan, proyek AI dan video. Aksi ada di `app/tim.php` dan `app/video.php`. Muat `aksi.php` sekali karena sudah memuat `video.php`.
+- Jalankan `php alat/detak.php` dan `php alat/kerja-video.php` tiap menit. Jalankan `php alat/detak.php --alarm` sebagai layanan tetap untuk timer pendek. Pekerja video membutuhkan ffmpeg dan ffprobe berdampingan. Gunakan `PKL_FFMPEG` untuk jalur khusus.
+- `inti.js` membaca versi tabel dari `/denyut` saat tab terlihat. Modul baru memakai `pantau()` untuk memperbarui data dan `sebelumPergi()` untuk menuntaskan penyimpanan.
+- Halaman baru memakai `agenda.js`, `tim.js`, dan `lainnya.js`. Media chat memakai `tim=1` sampai disimpan ke galeri. Jangan menyertakan data sambungan bot di HTML atau cadangan unduhan.
+- Sebelum pemasangan, minta izin pemilik dan baca `/root/AGENTS.md` di server.
 
 ## Peta
 - `public/index.php` rute. `app/inti.php` database, sesi, tanggal. `app/aksi.php` semua aksi, dipakai web dan alat AI. `app/ai.php` Gemini. `app/dokumen.php` berkas kampus, Word, Excel. `app/benih.php` skema dan data awal.

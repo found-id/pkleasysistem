@@ -2,6 +2,7 @@
 // Semua aksi yang mengubah atau mengambil data. Dipakai bersama oleh halaman web dan asisten AI,
 // jadi izin, validasi, dan log selalu sama.
 declare(strict_types=1);
+require_once __DIR__ . '/video.php';
 
 function teks(array $in, string $k, int $maks = 500, string $bawaan = ''): string {
     $v = $in[$k] ?? $bawaan;
@@ -14,10 +15,10 @@ function wajibAdmin(array $u): void { if (!$u['admin']) throw new Galat('Hanya a
 /** Batas isi galeri, termasuk gambar kecil dan tempat sampah. */
 const BATAS_GALERI = 3 * 1024 ** 3;
 function ukuranGaleri(): int { return (int) nilai('SELECT sum(ukuran+ukecil) FROM foto'); }
-function ruangGaleri(int $tambah): void {
-    if (ukuranGaleri() + min($tambah, 1 << 20) <= BATAS_GALERI) return;
+function ruangGaleri(int $tambah, int $maks = 1 << 20): void {
+    $tambah = min($tambah, $maks); if (ukuranGaleri() + $tambah <= BATAS_GALERI) return;
     // Isi tempat sampah dibuang dulu, mulai dari yang paling lama dihapus.
-    foreach (semua('SELECT * FROM foto WHERE dihapus IS NOT NULL ORDER BY dihapus') as $f) { buangFoto([$f]); if (ukuranGaleri() + (1 << 20) <= BATAS_GALERI) return; }
+    foreach (semua('SELECT * FROM foto WHERE dihapus IS NOT NULL ORDER BY dihapus') as $f) { buangFoto([$f]); if (ukuranGaleri() + $tambah <= BATAS_GALERI) return; }
     throw new Galat('Galeri sudah penuh. Hapus beberapa foto lama dulu.');
 }
 /** Kenali gambar dari isinya, bukan dari nama berkasnya. */
@@ -79,7 +80,7 @@ function prefAi(array $u): array { return array_intersect_key(json_decode($u['ai
 
 function aksi(): array {
     static $a;
-    return $a ??= [
+    return $a ??= aksiVideo() + [
         // ---------- absensi & logbook ----------
         'hadir.simpan' => function (array $in, array $u) {
             $t = teks($in, 'tgl', 10);
@@ -188,6 +189,11 @@ function aksi(): array {
         },
 
         // ---------- galeri ----------
+        'foto.daftar' => fn(array $in, array $u) => dataGaleri(),
+        'foto.kegaleri' => function (array $in, array $u) {
+            if (!$x = ids($in)) return []; $n = q('UPDATE foto SET tim=0 WHERE tim=1 AND dihapus IS NULL AND id IN (' . tanya($x) . ')', $x)->rowCount();
+            if ($n) catat("Menyimpan $n lampiran chat ke galeri"); return ['jumlah' => $n];
+        },
         'foto.unggah' => function (array $in, array $u) {
             $f = $_FILES['foto'] ?? null; $k = $_FILES['kecil'] ?? null;
             // Kiriman ulang setelah sinyal putus tidak membuat foto dobel.
@@ -207,8 +213,9 @@ function aksi(): array {
             $waktu = (int) ($in['diambil'] ?? 0); if ($waktu < 946684800 || $waktu > time() + 86400) $waktu = time();
             $warna = preg_match('/^#[0-9a-f]{6}$/', $in['warna'] ?? '') ? $in['warna'] : '#8a867c';
             $id = simpan('foto', ['anggota' => $u['id'], 'file' => $nama, 'w' => $w, 'h' => $h, 'ukuran' => filesize($dir . $nama), 'asli' => max((int) ($in['asli'] ?? 0), $f['size']),
-                'judul' => teks($in, 'judul', 160), 'kategori' => in_array($kat, KATEGORI, true) ? $kat : 'Lainnya', 'publik' => empty($in['publik']) ? 0 : 1, 'warna' => $warna, 'diambil' => $waktu, 'dibuat' => time(), 'kunci' => $kunci, 'ukecil' => (int) @filesize($dir . 'k_' . $nama)]);
+                'judul' => teks($in, 'judul', 160), 'kategori' => in_array($kat, KATEGORI, true) ? $kat : 'Lainnya', 'tim' => empty($in['tim']) ? 0 : 1, 'publik' => empty($in['publik']) ? 0 : 1, 'warna' => $warna, 'diambil' => $waktu, 'dibuat' => time(), 'kunci' => $kunci, 'ukecil' => (int) @filesize($dir . 'k_' . $nama)]);
             if ($al = (int) ($in['album'] ?? 0)) q('INSERT OR IGNORE INTO album_foto SELECT id,? FROM album WHERE id=?', [$id, $al]);
+            if (!empty($in['tim'])) return ['foto' => satu('SELECT * FROM foto WHERE id=?', [$id])];
             // Beberapa foto yang diunggah berurutan cukup satu baris log.
             $l = satu('SELECT * FROM log ORDER BY id DESC LIMIT 1');
             if ($l && $l['tabel'] === 'foto+' && $l['anggota'] == $u['id'] && time() - $l['waktu'] < 180) q('UPDATE log SET baris=baris+1, waktu=?, aksi=? WHERE id=?', [time(), 'Mengunggah ' . ($l['baris'] + 1) . ' foto', $l['id']]);
@@ -319,15 +326,27 @@ function aksi(): array {
             foreach (['nama' => 80, 'ket' => 600, 'tag' => 120, 'url' => 400, 'lokal' => 400, 'repo' => 400, 'folder' => 400, 'status' => 30] as $k => $m) if (isset($in[$k])) $d[$k] = teks($in, $k, $m);
             foreach (['url', 'lokal', 'repo'] as $k) if (!empty($d[$k]) && !preg_match('~^https?://~i', $d[$k])) $d[$k] = 'https://' . preg_replace('~^[a-z]+:/*~i', '', $d[$k]);
             if (isset($in['publik'])) $d['publik'] = $in['publik'] ? 1 : 0;
+            if (isset($in['warna'])) { $d['warna'] = strtolower(teks($in, 'warna', 7)); if (!preg_match('/^(#[0-9a-f]{6})?$/', $d['warna'])) throw new Galat('Warnanya belum benar.'); }
+            if (isset($in['utama'])) $d['utama'] = $in['utama'] ? 1 : 0;
             if (($d['nama'] ?? $lama['nama'] ?? '') === '') throw new Galat('Beri nama proyeknya.');
             if (!$lama) $d['urut'] = (int) nilai('SELECT max(urut)+1 FROM proyek');
+            if (!empty($d['utama'])) {
+                db()->beginTransaction();
+                q('UPDATE proyek SET utama=0 WHERE utama<>0');
+            }
             $id = simpan('proyek', $d, $lama ? $id : null);
+            if (!empty($d['utama'])) db()->commit();
             return ['baris' => satu('SELECT * FROM proyek WHERE id=?', [$id]), 'log' => catat('Proyek "' . ($d['nama'] ?? $lama['nama']) . '"', 'proyek', $id, $lama, (bool) $lama)];
         },
         'proyek.salin' => function (array $in, array $u) {
             $r = satu('SELECT * FROM proyek WHERE id=?', [(int) ($in['id'] ?? 0)]) ?? throw new Galat('Proyeknya tidak ada.');
-            unset($r['id']); $r['nama'] = mb_substr($r['nama'], 0, 70) . ' (salinan)'; $r['publik'] = 0; $id = simpan('proyek', $r); catat("Menyalin proyek \"{$r['nama']}\"");
+            unset($r['id']); $r['nama'] = mb_substr($r['nama'], 0, 70) . ' (salinan)'; $r['publik'] = 0; $r['utama'] = 0; $id = simpan('proyek', $r); catat("Menyalin proyek \"{$r['nama']}\"");
             return ['baris' => satu('SELECT * FROM proyek WHERE id=?', [$id])];
+        },
+        'proyek.daftar' => fn(array $in, array $u) => ['baris' => semua('SELECT * FROM proyek ORDER BY urut,id'), 'tampil' => proyekTampil()],
+        'proyek.tampilan' => function (array $in, array $u) {
+            $t = proyekTampil(); foreach (['gaya' => ['istimewa', 'rata'], 'warna' => ['sendiri', 'sama']] as $k => $p) if (isset($in[$k])) { if (!in_array($in[$k], $p, true)) throw new Galat('Pilihan itu tidak dikenal.'); $t[$k] = $in[$k]; }
+            setel('proyek_tampil', json_encode($t)); return ['tampil' => $t];
         },
         'proyek.urut' => function (array $in, array $u) { foreach (ids($in) as $n => $id) q('UPDATE proyek SET urut=? WHERE id=?', [$n, $id]); return []; },
         'proyek.hapus' => function (array $in, array $u) {
@@ -413,6 +432,7 @@ function aksi(): array {
             $p = publik(); $n = [];
             foreach (BAGIAN as $k) if (isset($in['bagian'][$k]) && $p['bagian'][$k] !== (bool) $in['bagian'][$k]) { $p['bagian'][$k] = (bool) $in['bagian'][$k]; $n[] = ($in['bagian'][$k] ? 'menampilkan ' : 'menyembunyikan ') . $k; }
             foreach (['jk' => 12, 'jf' => 13] as $k => $m) if (isset($in[$k])) { $p[$k] = max(2, min($m, (int) $in[$k])); $n[] = 'jumlah ' . ($k === 'jk' ? 'kegiatan' : 'foto'); }
+            if (in_array($in['gaya'] ?? '', ['neo', 'bersih'], true)) { $p['gaya'] = $in['gaya']; $n[] = 'gaya'; }
             foreach (['judul' => 80, 'teks' => 320] as $k => $m) if (isset($in[$k])) { $p[$k] = teks($in, $k, $m); $n[] = $k; }
             if (isset($in['tim']) && is_array($in['tim'])) {
                 $t = (array) $p['tim'];
@@ -437,12 +457,12 @@ function aksi(): array {
         'log.urung' => function (array $in, array $u) {
             $l = satu('SELECT * FROM log WHERE id=?', [(int) ($in['id'] ?? 0)]);
             if (!$l || !$l['urung']) throw new Galat('Perubahan ini tidak bisa diurungkan.');
-            if (!in_array($l['tabel'], ['hadir', 'proyek', ...array_keys(LEMBAR)], true)) throw new Galat('Perubahan ini tidak bisa diurungkan.');
+            if (!in_array($l['tabel'], ['hadir', 'proyek', 'jadwal', ...array_keys(LEMBAR)], true)) throw new Galat('Perubahan ini tidak bisa diurungkan.');
             if ($l['anggota'] != $u['id'] && !$u['admin']) throw new Galat('Hanya yang mengubah atau admin yang bisa mengurungkan.');
             if (nilai('SELECT 1 FROM log WHERE tabel=? AND baris=? AND id>? AND urung=1', [$l['tabel'], $l['baris'], $l['id']])) throw new Galat('Ada perubahan yang lebih baru. Urungkan itu dulu.');
             db()->beginTransaction();
             q("DELETE FROM {$l['tabel']} WHERE id=?", [$l['baris']]);
-            if ($l['sebelum']) simpan($l['tabel'], json_decode($l['sebelum'], true));
+            if ($l['sebelum']) { $x = json_decode($l['sebelum'], true); if ($l['tabel'] === 'jadwal' && !$x['beres']) $x['bunyi'] = bunyiBerikut($x, time()); simpan($l['tabel'], $x); }
             q('UPDATE log SET urung=0 WHERE id=?', [$l['id']]);
             catat('Mengurungkan: ' . $l['aksi']);
             db()->commit();
@@ -456,13 +476,22 @@ function aksi(): array {
             foreach (semua("SELECT id,judul FROM catatan WHERE dihapus IS NULL AND folder=0 AND (judul LIKE ? ESCAPE '\\' OR isi LIKE ? ESCAPE '\\') ORDER BY diubah DESC LIMIT 6", [$c, $c]) as $r) $h[] = ['ikon' => 'note', 'judul' => $r['judul'], 'ket' => 'Catatan', 'url' => '/catatan?id=' . $r['id']];
             foreach (semua("SELECT tgl,kegiatan FROM hadir WHERE anggota=? AND kegiatan LIKE ? ESCAPE '\\' ORDER BY tgl DESC LIMIT 6", [$u['id'], $c]) as $r) $h[] = ['ikon' => 'book', 'judul' => mb_strimwidth($r['kegiatan'], 0, 70, '…'), 'ket' => tgl($r['tgl'], 'pendek'), 'url' => '/logbook?tgl=' . $r['tgl']];
             foreach (semua("SELECT nama FROM proyek WHERE nama LIKE ? ESCAPE '\\' LIMIT 4", [$c]) as $r) $h[] = ['ikon' => 'box', 'judul' => $r['nama'], 'ket' => 'Proyek', 'url' => '/proyek'];
+            foreach (semua("SELECT * FROM jadwal WHERE judul LIKE ? ESCAPE '\\' ORDER BY mulai DESC LIMIT 5", [$c]) as $r) if (bolehJadwal($r, $u)) $h[] = ['ikon' => 'calendar', 'judul' => $r['judul'], 'ket' => kapan((int) $r['mulai']), 'url' => '/kalender?tgl=' . date('Y-m-d', (int) $r['mulai'])];
+            foreach (semua("SELECT id,isi,waktu FROM tim_pesan WHERE dihapus=0 AND isi LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 5", [$c]) as $r) $h[] = ['ikon' => 'chat', 'judul' => mb_strimwidth(strtr($r['isi'], "\n", ' '), 0, 70, '…'), 'ket' => 'Chat tim', 'url' => '/tim?p=' . $r['id']];
             return ['hasil' => $h];
         },
-    ];
+    ] + aksiTim() + ['jadwal.bunyikan' => fn(array $in, array $u) => ['jumlah' => bunyikan()]];
+}
+/** Tampilan halaman proyek: yang istimewa lebih besar atau semua rata, warna sendiri-sendiri atau sama. */
+function proyekTampil(): array { return array_intersect_key(json_decode((string) setelan('proyek_tampil', ''), true) ?: [], ['gaya' => 1, 'warna' => 1]) + ['gaya' => 'istimewa', 'warna' => 'sendiri']; }
+/** Isi halaman galeri. Media yang hanya ada di chat tim (tim=1) tidak ikut. */
+function dataGaleri(): array {
+    return ['foto' => semua('SELECT id,anggota,file,w,h,ukuran,asli,judul,kategori,favorit,publik,warna,diambil,dibuat,dihapus,jenis,durasi,siap FROM foto WHERE tim=0 ORDER BY diambil DESC, id DESC'),
+        'album' => semua('SELECT id,nama FROM album ORDER BY nama COLLATE NOCASE'), 'isi' => array_map(fn($x) => [(int) $x['album'], (int) $x['foto']], semua('SELECT album,foto FROM album_foto'))];
 }
 function buangFoto(array $r): void {
     foreach ($r as $f) {
-        foreach (['', 'k_'] as $a) @unlink(folderMedia($f['file']) . $a . $f['file']);
+        foreach (['', 'k_'] as $a) @unlink(folderMedia($f['file']) . $a . $f['file']); if (($f['jenis'] ?? '') === 'video') buangSisaVideo($f['file']);
         q('DELETE FROM album_foto WHERE foto=?', [$f['id']]); q('DELETE FROM foto WHERE id=?', [$f['id']]);
     }
 }

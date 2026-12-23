@@ -93,7 +93,8 @@ function saya(): ?array {
     $t = $_COOKIE['pkl'] ?? '';
     if (!is_string($t) || strlen($t) !== 64) return $u = null;
     $h = hash('sha256', $t);
-    $r = satu('SELECT a.*, s.terakhir, s.alat FROM sesi s JOIN anggota a ON a.id=s.anggota WHERE s.token=?', [$h]);
+    $r = satu('SELECT a.*, s.terakhir, s.alat, s.dibuat FROM sesi s JOIN anggota a ON a.id=s.anggota WHERE s.token=?', [$h]);
+    if ($r && $r['alat'] === 'monitor' && $r['dibuat'] < time() - 43200) return $u = null;
     if ($r && time() - $r['terakhir'] > 86400) {
         q('UPDATE sesi SET terakhir=? WHERE token=?', [time(), $h]);
         kue($t);

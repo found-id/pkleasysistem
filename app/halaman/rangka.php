@@ -31,6 +31,7 @@ $lencana = fn($k, $x) => '<span class="lencana' . ($x ? '' : ' sembunyi') . '" d
     <div id="isi" class="<?= e($kelas) ?>"><?= $isi ?></div>
   </main>
   <aside class="panel-ai" aria-label="Asisten AI"><div class="dlm"></div></aside>
+  <div class="aksi-hp"><button class="ib" data-klik="kamera" aria-label="Ambil foto"><?= ikon('camera') ?></button><button class="ib" data-klik="tambah" aria-label="Tambah di halaman ini"><?= ikon('plus') ?></button></div>
   <nav class="bawah" aria-label="Menu utama">
     <?php foreach (['beranda','kalender','catatan','galeri','lainnya'] as $t): ?>
       <a href="/<?= $t ?>" data-nav="<?= $t ?>" class="<?= $aktif === $t ? 'on' : '' ?>"><?= ikon(array_column($nav, 1, 0)[$t]) ?><?= ucfirst($t) ?></a>

@@ -247,7 +247,22 @@ export async function bukaAi(teks, kirimkan = true) {
 let lepasAi; export function tutupAi() { $(".app").classList.remove("ai-buka"); simpanan.taruh("ai", false); const l = lepasAi; lepasAi = null; l?.(); }
 
 // ---------- mulai ----------
+async function kameraCepat() {
+  const {pilihFoto}=await import("./unggah.js");
+  pilihFoto({kamera:true});
+}
 export function tambahCepat(j) {
+  const catatan = folder => coba(async () => pergi("/catatan?id=" + (await api("catatan.buat", {induk: window.pklCatatan?.()?.induk || 0, folder})).id));
+  const agenda = async () => (await import("./agenda.js")).aturJadwal(new URLSearchParams(location.search).get("tgl") || undefined);
+  const foto = () => $(".atas [data-g=unggah]")?.click();
+  const aksi = {
+    beranda: [["calendar-check","Absensi hari ini", async () => (await import("./hari.js")).lembarHari(iso(new Date()))], ["calendar","Jadwal", agenda], ["note","Catatan baru", () => catatan(0)]],
+    kalender: [["calendar","Jadwal baru", agenda], ["calendar-check","Isi absensi", async () => (await import("./hari.js")).lembarHari(new URLSearchParams(location.search).get("tgl") || iso(new Date()))]],
+    catatan: [["note","Catatan baru", () => $('[data-p="catatan"]').click()], ["folder-plus","Folder baru", () => $('[data-p="folder"]').click()]],
+    proyek: [["box","Proyek baru", () => $(".atas [data-baru]")?.click()]],
+    galeri: [["upload","Unggah foto atau video", foto], ["camera","Ambil foto", kameraCepat], ["video","Rekam video", async () => (await import("./unggah.js")).pilihFoto({rekam:true})]],
+  };
+  if (aksi[halaman()]) return menu(j, aksi[halaman()].map(([ikon,teks,jalankan])=>({ikon,teks,jalankan})));
   menu(j, [{ ikon:"calendar", teks:"Jadwal atau rencana", jalankan:async()=> (await import("./agenda.js")).aturJadwal() }, { ikon: "calendar-check", teks: "Absen hari ini", jalankan: async () => (await import("./hari.js")).lembarHari(iso(new Date())) }, { ikon: "image-plus", teks: "Unggah foto atau video", jalankan: async () => (await import("./unggah.js")).pilihFoto() }, { ikon: "camera", teks: "Ambil foto", jalankan: async () => (await import("./unggah.js")).pilihFoto({ kamera: true }) }, { ikon: "file-plus", teks: "Catatan baru", jalankan: () => coba(async () => pergi("/catatan?id=" + (await api("catatan.buat", {})).id)) }, { ikon: "sparkles", teks: "Tanya AI", jalankan: () => bukaAi() }]);
 }
 export function setTema(t) { document.documentElement.dataset.tema = t; document.cookie = `tema=${t};path=/;max-age=31536000;samesite=lax`; }
@@ -255,7 +270,7 @@ if ($(".app")) {
   history.replaceState({}, ""); gulir(); petunjuk(); addEventListener("keydown", pintasan);
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a"); if (a && !e.defaultPrevented && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && a.origin === location.origin && !a.target && !a.hasAttribute("download") && !/^\/(word|excel|cadangan|cetak|lampiran|m)\b/.test(a.pathname) && a.pathname !== "/") { e.preventDefault(); pergi(a.href); }
-    const b = e.target.closest("[data-klik]"); if (b) ({ ai: () => bukaAi(), cari, tambah: () => tambahCepat(b), ciut: () => { const c = $(".app").classList.toggle("ciut"); document.cookie = `ciut=${c ? 1 : 0};path=/;max-age=31536000;samesite=lax`; }, notif: () => coba(notifikasi) })[b.dataset.klik]?.();
+    const b = e.target.closest("[data-klik]"); if (b) ({ ai: () => bukaAi(), cari, tambah: () => tambahCepat(b), ciut: () => { const c = $(".app").classList.toggle("ciut"); document.cookie = `ciut=${c ? 1 : 0};path=/;max-age=31536000;samesite=lax`; }, notif: () => coba(notifikasi), kamera: kameraCepat })[b.dataset.klik]?.();
   });
   for (const j of ["pointerenter", "touchstart"]) document.addEventListener(j, (e) => { const a = e.target.closest?.("a[data-nav]"); if (a && !a.classList.contains("on")) ambil(a.pathname + a.search).catch(() => {}); }, { capture: true, passive: true });
   // Papan ketik HP: diukur dari tinggi layar yang benar-benar terlihat, bukan dari fokus saja.

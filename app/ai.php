@@ -137,7 +137,7 @@ function pakaiAlat(string $n, array $in, array $u): array {
     $h = match ($n) {
         'cek_kekurangan' => array_map(function ($x) {
             $k = kekurangan((int) $x['id']);
-            return ['nama' => $x['panggil'], 'belum_absen' => $k['absen'], 'jam_belum_lengkap' => $k['keluar'], 'logbook_kosong' => $k['kegiatan'], 'belum_ttd' => count($k['ttd']), 'berkas' => kurangBerkas($x)];
+            return ['nama' => $x['panggil'], 'belum_absen' => $k['absen'], 'jam_belum_lengkap' => $k['keluar'], 'logbook_kosong' => $k['logbook'], 'belum_ttd' => count($k['ttd']), 'berkas' => kurangBerkas($x)];
         }, empty($in['semua_anggota']) ? [$u] : semua('SELECT * FROM anggota')),
         'lihat_hari' => (function () use ($in, $u) {
             $id = $u['id'];

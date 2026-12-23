@@ -1,0 +1,4 @@
+data/
+versi.txt
+node_modules/
+*.sqlite*

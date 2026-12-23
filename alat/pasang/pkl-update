@@ -1,0 +1,20 @@
+#!/bin/bash
+# Ambil versi terbaru dari GitHub ke VPS. Kalau kodenya rusak, versi lama tetap dipakai.
+#   pkl-update            perbarui
+#   pkl-update kembali    balik ke versi sebelum pembaruan terakhir
+set -euo pipefail
+A=/srv/projects/pkl; cd $A/app
+sehat() { runuser -u pkl -- env PKL_DATA=$A/data php -r '$_SERVER["REQUEST_URI"]="/";$_SERVER["REQUEST_METHOD"]="GET";ob_start();register_shutdown_function(function(){$o="";while(ob_get_level())$o=ob_get_clean().$o;fwrite(STDERR,str_contains($o,"</html>")?"":"rusak");exit(str_contains($o,"</html>")?0:1);});require "'$1'/public/index.php";' 2>/dev/null; }
+pasang() { git reset -q --hard "$1"; git rev-parse --short HEAD > versi.txt; chmod -R a+rX .; }
+lama=$(git rev-parse HEAD)
+if [ "${1:-}" = kembali ]; then baru=$(cat $A/sebelum); else git fetch -q origin main; baru=$(git rev-parse origin/main); fi
+[ "$lama" = "$baru" ] && { echo "Sudah versi terbaru ($(git rev-parse --short HEAD))."; exit 0; }
+t=$(mktemp -d /srv/projects/pkl/tmp/cek.XXXX); trap 'rm -rf "$t"' EXIT
+git archive "$baru" | tar x -C "$t"; chmod -R a+rX "$t"
+while IFS= read -r f; do php -l "$f" >/dev/null || { echo "Batal: ada kesalahan di ${f#$t/}. Versi lama tetap jalan."; exit 1; }; done < <(find "$t" -name '*.php')
+mkdir -p $A/cadangan; chown pkl:pkl $A/cadangan; chmod 700 $A/cadangan
+runuser -u pkl -- php -r '$d=new PDO("sqlite:'$A'/data/pkl.sqlite");$d->exec("VACUUM INTO \"'$A'/cadangan/pkl-".date("Ymd-His").".sqlite\"");'
+ls -1t $A/cadangan/*.sqlite | tail -n +11 | xargs -r rm -f
+echo "$lama" > $A/sebelum; pasang "$baru"
+if ! sehat $A/app; then pasang "$lama"; echo "Batal: halaman depan gagal dibuka. Sudah dikembalikan ke versi lama."; exit 1; fi
+echo "Selesai: $(git rev-parse --short "$lama") -> $(git rev-parse --short HEAD)"; git log --oneline -n 8 "$lama..HEAD" || true

@@ -1,0 +1,3 @@
+<?php $judul = 'Pengaturan'; $s = setelan(); $data = ['saya' => array_diff_key($SAYA, ['pin' => 1, 'ringkasan' => 1]), 's' => array_diff_key($s, ['gemini_key' => 1, 'gemini_daftar' => 1, 'rapikan' => 1]), 'kunci' => ($s['gemini_key'] ?? '') !== '', 'sesi' => (int) nilai('SELECT count(*) FROM sesi WHERE anggota=?', [$SAYA['id']])];
+$uk = 0; if (is_dir(DATA . '/media')) foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(DATA . '/media', FilesystemIterator::SKIP_DOTS)) as $f) $uk += $f->getSize(); $data['ukuran'] = $uk + (int) @filesize(DATA . '/pkl.sqlite'); $data['hemat'] = max(0, (int) nilai('SELECT sum(asli)-sum(ukuran) FROM foto')); ?>
+<section class="hal"><div class="atur masuk"></div></section>

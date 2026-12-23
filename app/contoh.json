@@ -1,0 +1,89 @@
+{
+ "pin": "123456",
+ "orang": [
+  [
+   "Anggota Satu",
+   "2400000001",
+   "Satu",
+   "#f2b705",
+   "Dosen Penguji",
+   "Contoh judul laporan"
+  ],
+  [
+   "Anggota Dua",
+   "2400000002",
+   "Dua",
+   "#5b8def",
+   "Dosen Penguji",
+   ""
+  ],
+  [
+   "Anggota Tiga",
+   "2400000003",
+   "Tiga",
+   "#e8735a",
+   "Dosen Penguji",
+   ""
+  ],
+  [
+   "Anggota Empat",
+   "2400000004",
+   "Empat",
+   "#57a886",
+   "Dosen Penguji",
+   ""
+  ]
+ ],
+ "setelan": {
+  "mulai": "2026-10-19",
+  "selesai": "2027-02-26",
+  "masuk": "07:30",
+  "pulang": "16:30",
+  "pulang_jumat": "17:00",
+  "libur": "{\"2026-12-25\":\"Hari Raya Natal\",\"2027-01-01\":\"Tahun Baru 2027 Masehi\"}",
+  "tempat": "PT United Tractors Tbk. Site Satui",
+  "periode": "Oktober 2026 – Februari 2027",
+  "jurusan": "Komputer dan Bisnis / D-3 Teknologi Informasi",
+  "dosen": "Dosen Pembimbing",
+  "dosen_nik": "",
+  "lapangan": "",
+  "lapangan_nrp": "",
+  "pimpinan": "",
+  "kajur": "",
+  "kajur_nip": "",
+  "koordinator": "",
+  "koordinator_nip": ""
+ },
+ "proyek": [
+  [
+   "Aplikasi Contoh",
+   "Penjelasan singkat aplikasinya di sini.",
+   "PHP, SQLite",
+   "https://example.com/",
+   "",
+   "",
+   ""
+  ]
+ ],
+ "info": "Tulis info PKL di sini.",
+ "logbook": [
+  [
+   "2026-10-19",
+   "07:30",
+   "16:30",
+   "Contoh kegiatan hari pertama: orientasi lingkungan kerja dan pengenalan K3."
+  ],
+  [
+   "2026-10-20",
+   "07:30",
+   "16:30",
+   "Contoh kegiatan: observasi proses kerja dan pengumpulan kebutuhan pengguna."
+  ],
+  [
+   "2026-10-21",
+   "07:30",
+   "16:30",
+   "Contoh kegiatan: penyusunan rancangan awal aplikasi."
+  ]
+ ]
+}

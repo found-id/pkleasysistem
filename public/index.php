@@ -14,9 +14,9 @@ require __DIR__ . '/../app/inti.php';
 require AKAR . '/app/aksi.php';
 ini_set('display_errors', '0'); ini_set('log_errors', '1'); ini_set('error_log', DATA . '/galat.log');
 header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: same-origin'); header('X-Frame-Options: SAMEORIGIN');
-header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https://www.cloudflare.com; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
 
-$SAYA = saya(); $VIA = 'web'; $pos = $_SERVER['REQUEST_METHOD'] === 'POST';
+$SAYA = saya(); $VIA = ($SAYA['alat'] ?? '') === 'monitor' ? 'monitor' : 'web'; $pos = $_SERVER['REQUEST_METHOD'] === 'POST';
 function jawab(array $d, int $kode = 200): never { http_response_code($kode); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
 function pindah(string $u): never { header("Location: $u", true, 303); exit; }
 function halaman(string $n, array $v = []): never { global $SAYA; $__f = AKAR . "/app/halaman/$n.php"; extract($v); header('Content-Type: text/html; charset=utf-8'); header('Cache-Control: private, no-cache'); require $__f; exit; }
@@ -52,7 +52,7 @@ try {
                 'ai.kirim' => (function () use ($in, $SAYA) { ngobrol($in, $SAYA); exit; })(),
                 'ai.poles' => jawab(['teks' => poles(teks($in, 'teks', 4000) ?: throw new Galat('Tulis dulu kegiatannya, singkat saja.'), $SAYA)]),
                 'ai.teks' => jawab(['teks' => bantuTeks(teks($in, 'perintah', 400), teks($in, 'teks', 20000))]),
-                'ai.model' => jawab(['model' => modelAi(!empty($in['segar'])), 'lite' => modelPilihan('lite'), 'lite2' => modelPilihan('lite2'), 'flash' => modelPilihan('flash')]),
+                'ai.model' => jawab(['model' => modelAi(!empty($in['segar'])), 'lite' => modelPilihan('lite'), 'lite2' => modelPilihan('lite2')]),
                 'ai.ringkas' => jawab(['teks' => buatRingkasan($SAYA)]),
                 'ai.belajar' => jawab(belajar($SAYA)),
                 'ai.daftar' => jawab(['aktif' => kunciAi() !== '', 'baris' => semua('SELECT id,judul,diubah FROM obrolan WHERE anggota=? ORDER BY diubah DESC LIMIT 60', [$SAYA['id']])]),

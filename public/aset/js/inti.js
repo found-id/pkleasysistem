@@ -26,7 +26,7 @@ export async function api(n, d = {}, o = {}) {
   catch (e) { if (e.name === "AbortError") throw e; const g = new Error("Tidak ada koneksi. Coba lagi."); g.jaringan = true; throw g; }
   const j = await r.json().catch(() => ({ galat: "Jawaban server tidak terbaca." }));
   if (j.masuk && location.pathname !== "/masuk") location.href = "/masuk?ke=" + encodeURIComponent(location.pathname + location.search);
-  if (!r.ok) throw new Error(j.galat || "Ada yang salah.");
+  if (!r.ok) throw Object.assign(new Error(j.galat || "Ada yang salah."), { kode: r.status });
   return j;
 }
 /** Jalankan aksi, tampilkan galatnya sebagai pesan. */
@@ -246,7 +246,17 @@ if ($(".app")) {
     const b = e.target.closest("[data-klik]"); if (b) ({ ai: () => bukaAi(), cari, tambah: () => tambahCepat(b), ciut: () => { const c = $(".app").classList.toggle("ciut"); document.cookie = `ciut=${c ? 1 : 0};path=/;max-age=31536000;samesite=lax`; }, menu: () => menu(b, [{ ikon: "book", teks: "Logbook", jalankan: () => pergi("/logbook") }, { ikon: "note", teks: "Catatan", jalankan: () => pergi("/catatan") }, { ikon: "file-text", teks: "Berkas", jalankan: () => pergi("/berkas") }, { ikon: "box", teks: "Proyek", jalankan: () => pergi("/proyek") }, { ikon: "sparkles", teks: "Asisten AI", jalankan: () => pergi("/ai") }, "-", { ikon: "log", teks: "Log aktivitas", jalankan: () => pergi("/log") }, { ikon: "settings", teks: "Pengaturan", jalankan: () => pergi("/pengaturan") }, { ikon: "globe", teks: "Halaman depan", jalankan: () => pergi("/situs") }]) })[b.dataset.klik]?.();
   });
   for (const j of ["pointerenter", "touchstart"]) document.addEventListener(j, (e) => { const a = e.target.closest?.("a[data-nav]"); if (a && !a.classList.contains("on")) ambil(a.pathname + a.search).catch(() => {}); }, { capture: true, passive: true });
-  // Papan ketik HP terbuka: menu bawah menyingkir supaya tidak menutupi kotak tulis.
-  const ketik = (e) => { if (sentuh()) document.body.classList.toggle("ketik", e.type === "focusin" && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || (e.type === "focusin" && e.target.isContentEditable)); }; addEventListener("focusin", ketik); addEventListener("focusout", ketik);
+  // Papan ketik HP: diukur dari tinggi layar yang benar-benar terlihat, bukan dari fokus saja.
+  // Fokus bisa tertinggal saat papan ketik ditutup atau elemennya hilang, dan itu dulu membuat menu bawah lenyap.
+  if (sentuh() && window.visualViewport) {
+    const v = visualViewport, akar = document.documentElement; let lebar = 0, penuh = 0, f = 0;
+    const tulis = (e) => !!e && (e.isContentEditable || e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && !/^(file|checkbox|radio|range|button|submit|color)$/.test(e.type)));
+    const ukur = () => {
+      f = 0; if (v.scale > 1.05) return; if (innerWidth !== lebar) { lebar = innerWidth; penuh = 0; } penuh = Math.max(penuh, v.height, tulis(document.activeElement) ? 0 : innerHeight);
+      const buka = tulis(document.activeElement) && penuh - v.height > 130; document.body.classList.toggle("ketik", buka);
+      if (buka) { akar.style.setProperty("--tv", v.height + "px"); akar.style.setProperty("--kb", Math.max(0, innerHeight - v.height - v.offsetTop) + "px"); if (scrollY) scrollTo(0, 0); dispatchEvent(new Event("pkl:ketik")); } else { akar.style.removeProperty("--tv"); akar.style.removeProperty("--kb"); }
+    }, nanti = () => (f ||= requestAnimationFrame(ukur));
+    v.addEventListener("resize", nanti); v.addEventListener("scroll", nanti); for (const e of ["focusin", "pkl:halaman", "pageshow"]) addEventListener(e, nanti); addEventListener("focusout", () => setTimeout(nanti, 80)); addEventListener("orientationchange", () => { penuh = 0; setTimeout(nanti, 300); }); nanti();
+  }
   mulai(); if (simpanan.ambil("ai", false) && !hp() && innerWidth > 1180 && halaman() !== "ai" && halaman() !== "beranda") bukaAi();
 }

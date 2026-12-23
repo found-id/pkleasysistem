@@ -11,6 +11,48 @@ function ids(array $in): array { return array_slice(array_values(array_unique(ar
 function tanya(array $x): string { return implode(',', array_fill(0, count($x), '?')); }
 function wajibAdmin(array $u): void { if (!$u['admin']) throw new Galat('Hanya admin yang bisa mengubah ini.'); }
 
+/** Batas isi galeri, termasuk gambar kecil dan tempat sampah. */
+const BATAS_GALERI = 3 * 1024 ** 3;
+function ukuranGaleri(): int { return (int) nilai('SELECT sum(ukuran+ukecil) FROM foto'); }
+function ruangGaleri(int $tambah): void {
+    if (ukuranGaleri() + min($tambah, 1 << 20) <= BATAS_GALERI) return;
+    // Isi tempat sampah dibuang dulu, mulai dari yang paling lama dihapus.
+    foreach (semua('SELECT * FROM foto WHERE dihapus IS NOT NULL ORDER BY dihapus') as $f) { buangFoto([$f]); if (ukuranGaleri() + (1 << 20) <= BATAS_GALERI) return; }
+    throw new Galat('Galeri sudah penuh. Hapus beberapa foto lama dulu.');
+}
+/** Kenali gambar dari isinya, bukan dari nama berkasnya. */
+function jenisGambar(string $f): string {
+    $b = (string) file_get_contents($f, false, null, 0, 32); $m = substr($b, 8, 4);
+    return match (true) {
+        str_starts_with($b, "\xff\xd8\xff") => 'jpeg', str_starts_with($b, "\x89PNG") => 'png', str_starts_with($b, 'GIF8') => 'gif', str_starts_with($b, 'BM') => 'bmp',
+        str_starts_with($b, 'RIFF') && $m === 'WEBP' => 'webp', str_starts_with($b, "II*\0") || str_starts_with($b, "MM\0*") => 'tiff',
+        substr($b, 4, 4) === 'ftyp' => in_array($m, ['avif', 'avis'], true) ? 'avif' : (in_array($m, ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'], true) ? 'heic' : ''),
+        default => '',
+    };
+}
+/** Ubah gambar apa pun jadi WebP (atau JPEG) beserta gambar kecilnya. Mengembalikan [lebar, tinggi, waktu diambil]. */
+function ubahGambar(string $dari, string $ke, ?string $kecil, int $sisi = 2048, string $jadi = 'webp'): array {
+    $j = jenisGambar($dari); if ($j === '') throw new Galat('Berkas ini bukan gambar yang dikenali.');
+    static $im; $im ??= PHP_OS_FAMILY === 'Linux' && is_file('/usr/bin/convert');
+    if ($im) {
+        // Satu per satu, dengan batas memori, supaya VPS tetap ringan.
+        $kunci = fopen(DATA . '/ubah.lock', 'c'); flock($kunci, LOCK_EX); $e = 'escapeshellarg'; $src = $e("$j:{$dari}[0]");
+        $batas = 'nice -n 10 timeout 60 /usr/bin/convert -limit memory 220MiB -limit map 400MiB -limit thread 1'; $hint = $j === 'jpeg' ? '-define jpeg:size=' . ($sisi * 2) . 'x' . ($sisi * 2) : '';
+        exec("$batas $hint $src -auto-orient -resize " . $e("{$sisi}x{$sisi}>") . " -strip -quality 84 " . $e("$jadi:$ke") . ' 2>&1', $o, $x);
+        if ($x || !($i = @getimagesize($ke))) { error_log("ubahGambar $j: " . mb_substr(implode(' ', $o), 0, 300)); flock($kunci, LOCK_UN); throw new Galat('Gambarnya tidak terbaca atau rusak.'); }
+        if ($kecil) exec("$batas " . $e("$jadi:$ke") . " -resize '520x520^>' -quality 78 " . $e("webp:$kecil") . ' 2>&1');
+        $wk = in_array($j, ['jpeg', 'heic', 'tiff'], true) ? strtotime(preg_replace('/^(\d{4}):(\d\d):(\d\d)/', '$1-$2-$3', trim((string) shell_exec("timeout 20 /usr/bin/identify -ping -format '%[EXIF:DateTimeOriginal]' $src 2>/dev/null")))) : 0;
+        flock($kunci, LOCK_UN); return [$i[0], $i[1], (int) $wk];
+    }
+    // Di laptop tanpa ImageMagick: cukup yang didukung GD.
+    $i = @getimagesize($dari); if ($i && $i[0] * $i[1] > 50_000_000) throw new Galat('Resolusi fotonya terlalu besar.');
+    $g = @imagecreatefromstring((string) file_get_contents($dari)) ?: throw new Galat('Jenis gambar ini belum bisa dibaca di komputer ini.'); imagepalettetotruecolor($g);
+    if ($j === 'jpeg' && function_exists('exif_read_data') && ($p = [3 => 180, 6 => -90, 8 => 90][@exif_read_data($dari)['Orientation'] ?? 0] ?? 0)) $g = imagerotate($g, $p, 0);
+    $kec = fn($g, $s) => $s < 1 ? imagescale($g, max(1, (int) round(imagesx($g) * $s)), max(1, (int) round(imagesy($g) * $s)), IMG_BICUBIC) : $g;
+    $g = $kec($g, $sisi / max(imagesx($g), imagesy($g))); $jadi === 'webp' ? imagewebp($g, $ke, 84) : imagejpeg($g, $ke, 84);
+    if ($kecil) imagewebp($kec($g, 520 / min(imagesx($g), imagesy($g))), $kecil, 78);
+    return [imagesx($g), imagesy($g), 0];
+}
 function namaMedia(string $eks): string { return bin2hex(random_bytes(12)) . '.' . $eks; }
 function folderMedia(string $f): string { return DATA . '/media/' . substr($f, 0, 2) . '/'; }
 
@@ -31,7 +73,7 @@ const SETELAN_UMUM = ['mulai', 'selesai', 'masuk', 'pulang', 'pulang_jumat', 'li
 /** Pilihan asisten: [bawaan, pilihan atau panjang teks]. */
 const PREF_AI = [
     'panjang' => ['singkat', ['singkat', 'seimbang', 'mendalam']], 'gaya' => ['ramah', ['santai', 'ramah', 'profesional', 'inti']], 'kotak' => ['lengkap', ['lengkap', 'ringkas']],
-    'model' => ['lite', ['lite', 'lite2', 'flash']], 'memori' => [true, 1], 'belajar' => [true, 1], 'panggil' => ['', 30], 'instruksi' => ['', 1500],
+    'memori' => [true, 1], 'belajar' => [true, 1], 'panggil' => ['', 30], 'instruksi' => ['', 1500],
 ];
 function prefAi(array $u): array { return array_intersect_key(json_decode($u['ai'] ?: '{}', true) ?: [], PREF_AI) + array_map(fn($p) => $p[0], PREF_AI); }
 
@@ -148,41 +190,35 @@ function aksi(): array {
         // ---------- galeri ----------
         'foto.unggah' => function (array $in, array $u) {
             $f = $_FILES['foto'] ?? null; $k = $_FILES['kecil'] ?? null;
-            if (!$f || $f['error'] || $f['size'] > 14 << 20) throw new Galat('Fotonya terlalu besar atau rusak.');
-            $i = @getimagesize($f['tmp_name']);
-            $eks = [IMAGETYPE_WEBP => 'webp', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png'][$i[2] ?? 0] ?? throw new Galat('Pakai foto JPG, PNG, atau WebP.');
-            if ($i[0] * $i[1] > 50_000_000) throw new Galat('Resolusi fotonya terlalu besar.');
-            [$w, $h] = $i;
-            $siap = $eks !== 'png' && max($w, $h) <= 2560 && $f['size'] < 3 << 20;
+            // Kiriman ulang setelah sinyal putus tidak membuat foto dobel.
+            $kunci = preg_match('/^[\w-]{8,60}$/', (string) ($in['kunci'] ?? '')) ? $in['kunci'] : '';
+            if ($kunci && ($ada = satu('SELECT * FROM foto WHERE kunci=? AND anggota=?', [$kunci, $u['id']]))) return ['foto' => $ada];
+            if (!$f || $f['error']) throw new Galat(in_array($f['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 'Fotonya terlalu besar, maksimal 40 MB.' : 'Fotonya belum terkirim utuh. Coba lagi.');
+            ruangGaleri((int) $f['size']);
+            $i = @getimagesize($f['tmp_name']); $w = $i[0] ?? 0; $h = $i[1] ?? 0;
+            $eks = [IMAGETYPE_WEBP => 'webp', IMAGETYPE_JPEG => 'jpg'][$i[2] ?? 0] ?? '';
             $ki = $k && !$k['error'] && $k['size'] < 400_000 ? @getimagesize($k['tmp_name']) : null;
-            $g = null;
-            // Biasanya browser sudah mengompres. Server hanya bekerja kalau belum.
-            if (!$siap || !$ki) {
-                $g = @imagecreatefromstring((string) file_get_contents($f['tmp_name'])) ?: throw new Galat('Fotonya tidak terbaca.');
-                imagepalettetotruecolor($g);
-            }
-            if (!$siap) $eks = 'webp';
-            $nama = namaMedia($eks); $dir = folderMedia($nama);
-            if (!is_dir($dir)) mkdir($dir, 0770, true);
-            if ($siap) move_uploaded_file($f['tmp_name'], $dir . $nama);
-            else {
-                $s = min(1, 2048 / max($w, $h));
-                if ($s < 1) { $g = imagescale($g, $w = (int) round($w * $s), $h = (int) round($h * $s), IMG_BICUBIC); }
-                imagewebp($g, $dir . $nama, 84);
-            }
-            if ($ki) move_uploaded_file($k['tmp_name'], $dir . 'k_' . $nama);
-            else { $s = min(1, 520 / min($w, $h)); imagewebp(imagescale($g, max(1, (int) ($w * $s)), max(1, (int) ($h * $s)), IMG_BICUBIC), $dir . 'k_' . $nama, 78); }
+            // Biasanya browser sudah mengompres. Server hanya bekerja kalau browser tidak sanggup (HEIC, TIFF, foto raksasa).
+            $siap = $eks && $ki && max($w, $h) <= 2560 && $f['size'] < 3 << 20;
+            $nama = namaMedia($siap ? $eks : 'webp'); $dir = folderMedia($nama); if (!is_dir($dir)) mkdir($dir, 0770, true);
+            if ($siap) { move_uploaded_file($f['tmp_name'], $dir . $nama); move_uploaded_file($k['tmp_name'], $dir . 'k_' . $nama); }
+            else { [$w, $h, $wk] = ubahGambar($f['tmp_name'], $dir . $nama, $dir . 'k_' . $nama); if ($wk) $in['diambil'] = $wk; }
             $kat = teks($in, 'kategori', 30, 'Kegiatan');
             $waktu = (int) ($in['diambil'] ?? 0); if ($waktu < 946684800 || $waktu > time() + 86400) $waktu = time();
             $warna = preg_match('/^#[0-9a-f]{6}$/', $in['warna'] ?? '') ? $in['warna'] : '#8a867c';
             $id = simpan('foto', ['anggota' => $u['id'], 'file' => $nama, 'w' => $w, 'h' => $h, 'ukuran' => filesize($dir . $nama), 'asli' => max((int) ($in['asli'] ?? 0), $f['size']),
-                'judul' => teks($in, 'judul', 160), 'kategori' => in_array($kat, KATEGORI, true) ? $kat : 'Lainnya', 'publik' => empty($in['publik']) ? 0 : 1, 'warna' => $warna, 'diambil' => $waktu, 'dibuat' => time()]);
+                'judul' => teks($in, 'judul', 160), 'kategori' => in_array($kat, KATEGORI, true) ? $kat : 'Lainnya', 'publik' => empty($in['publik']) ? 0 : 1, 'warna' => $warna, 'diambil' => $waktu, 'dibuat' => time(), 'kunci' => $kunci, 'ukecil' => (int) @filesize($dir . 'k_' . $nama)]);
             if ($al = (int) ($in['album'] ?? 0)) q('INSERT OR IGNORE INTO album_foto SELECT id,? FROM album WHERE id=?', [$id, $al]);
             // Beberapa foto yang diunggah berurutan cukup satu baris log.
             $l = satu('SELECT * FROM log ORDER BY id DESC LIMIT 1');
             if ($l && $l['tabel'] === 'foto+' && $l['anggota'] == $u['id'] && time() - $l['waktu'] < 180) q('UPDATE log SET baris=baris+1, waktu=?, aksi=? WHERE id=?', [time(), 'Mengunggah ' . ($l['baris'] + 1) . ' foto', $l['id']]);
             else catat('Mengunggah 1 foto', 'foto+', 1);
             return ['foto' => satu('SELECT * FROM foto WHERE id=?', [$id])];
+        },
+        // Untuk lampiran AI: gambar yang tidak bisa dibuka browser diubah jadi JPEG kecil, tidak disimpan.
+        'gambar.ubah' => function (array $in, array $u) {
+            $f = $_FILES['foto'] ?? null; if (!$f || $f['error']) throw new Galat('Gambarnya belum terkirim utuh. Coba lagi.');
+            $t = tempnam(sys_get_temp_dir(), 'pkl'); try { ubahGambar($f['tmp_name'], $t, null, 1280, 'jpeg'); return ['gambar' => 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents($t))]; } finally { @unlink($t); }
         },
         'foto.atur' => function (array $in, array $u) {
             if (!$x = ids($in)) throw new Galat('Pilih fotonya dulu.');
@@ -284,9 +320,16 @@ function aksi(): array {
             foreach (['url', 'lokal', 'repo'] as $k) if (!empty($d[$k]) && !preg_match('~^https?://~i', $d[$k])) $d[$k] = 'https://' . preg_replace('~^[a-z]+:/*~i', '', $d[$k]);
             if (isset($in['publik'])) $d['publik'] = $in['publik'] ? 1 : 0;
             if (($d['nama'] ?? $lama['nama'] ?? '') === '') throw new Galat('Beri nama proyeknya.');
+            if (!$lama) $d['urut'] = (int) nilai('SELECT max(urut)+1 FROM proyek');
             $id = simpan('proyek', $d, $lama ? $id : null);
             return ['baris' => satu('SELECT * FROM proyek WHERE id=?', [$id]), 'log' => catat('Proyek "' . ($d['nama'] ?? $lama['nama']) . '"', 'proyek', $id, $lama, (bool) $lama)];
         },
+        'proyek.salin' => function (array $in, array $u) {
+            $r = satu('SELECT * FROM proyek WHERE id=?', [(int) ($in['id'] ?? 0)]) ?? throw new Galat('Proyeknya tidak ada.');
+            unset($r['id']); $r['nama'] = mb_substr($r['nama'], 0, 70) . ' (salinan)'; $r['publik'] = 0; $id = simpan('proyek', $r); catat("Menyalin proyek \"{$r['nama']}\"");
+            return ['baris' => satu('SELECT * FROM proyek WHERE id=?', [$id])];
+        },
+        'proyek.urut' => function (array $in, array $u) { foreach (ids($in) as $n => $id) q('UPDATE proyek SET urut=? WHERE id=?', [$n, $id]); return []; },
         'proyek.hapus' => function (array $in, array $u) {
             $r = satu('SELECT * FROM proyek WHERE id=?', [(int) ($in['id'] ?? 0)]) ?? throw new Galat('Proyeknya tidak ada.');
             q('DELETE FROM proyek WHERE id=?', [$r['id']]);

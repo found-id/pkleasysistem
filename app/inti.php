@@ -32,10 +32,14 @@ function db(): PDO {
 /** Perubahan bentuk database. Tambah langkah baru di bawah, jangan ubah yang lama. */
 function migrasi(PDO $db): void {
     $v = fn() => (int) $db->query('PRAGMA user_version')->fetchColumn();
-    if ($v() >= 1) return;
+    if ($v() >= 2) return;
     $db->exec('BEGIN IMMEDIATE');
     if ($v() < 1) $db->exec("ALTER TABLE ingatan ADD COLUMN asal TEXT DEFAULT 'ai'; ALTER TABLE ingatan ADD COLUMN arsip INT DEFAULT 0; UPDATE ingatan SET asal='saya';
         ALTER TABLE anggota ADD COLUMN dipelajari INT DEFAULT 0; ALTER TABLE obrolan ADD COLUMN ringkas TEXT DEFAULT ''; ALTER TABLE obrolan ADD COLUMN sampai INT DEFAULT 0; PRAGMA user_version=1;");
+    if ($v() < 2) {
+        $db->exec("ALTER TABLE foto ADD COLUMN kunci TEXT DEFAULT ''; ALTER TABLE foto ADD COLUMN ukecil INT DEFAULT 0; CREATE INDEX IF NOT EXISTS i_kunci ON foto(kunci); PRAGMA user_version=2;");
+        foreach ($db->query('SELECT id,file FROM foto')->fetchAll() as $f) $db->prepare('UPDATE foto SET ukecil=? WHERE id=?')->execute([(int) @filesize(DATA . '/media/' . substr($f['file'], 0, 2) . '/k_' . $f['file']), $f['id']]);
+    }
     $db->exec('COMMIT');
 }
 function q(string $sql, array $p = []): PDOStatement { $s = db()->prepare($sql); $s->execute($p); return $s; }
@@ -89,7 +93,7 @@ function saya(): ?array {
     $t = $_COOKIE['pkl'] ?? '';
     if (!is_string($t) || strlen($t) !== 64) return $u = null;
     $h = hash('sha256', $t);
-    $r = satu('SELECT a.*, s.terakhir FROM sesi s JOIN anggota a ON a.id=s.anggota WHERE s.token=?', [$h]);
+    $r = satu('SELECT a.*, s.terakhir, s.alat FROM sesi s JOIN anggota a ON a.id=s.anggota WHERE s.token=?', [$h]);
     if ($r && time() - $r['terakhir'] > 86400) {
         q('UPDATE sesi SET terakhir=? WHERE token=?', [time(), $h]);
         kue($t);
